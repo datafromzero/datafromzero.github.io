@@ -1,0 +1,525 @@
+---
+id: ml-engineer-cnns-and-images
+title: Convolutional networks and images
+description: Train a small convolutional network on images, read what its filters and feature maps show, and say when to reuse a pretrained one.
+stage: ml-engineer
+order: 200
+level: advanced
+duration: 75
+objectives:
+  - Compute a convolution by hand and say what padding, stride and pooling do to the size of an image
+  - Train a small convolutional network on a CPU and score it against a plain network
+  - Compare a network trained from nothing with a pretrained start when there are only 100 images
+  - Name two ways an image model fails on new data
+prerequisites:
+  - ml-engineer-neural-networks-and-training-loop
+  - ml-engineer-deep-learning-training-practice
+notebook: notebooks/ml-engineer/ml-engineer-cnns-and-images.ipynb
+reviewed: 2026-11-28
+sources:
+  - title: 'Fashion-MNIST: README, license and data description, Zalando Research (accessed 2026-11-28)'
+    url: https://github.com/zalandoresearch/fashion-mnist
+  - title: 'Fashion-MNIST: a Novel Image Dataset for Benchmarking Machine Learning Algorithms, Zalando Research, arXiv:1708.07747 (accessed 2026-11-28)'
+    url: https://arxiv.org/abs/1708.07747
+  - title: 'PyTorch documentation: torch.nn.Conv2d, version 2.15 (accessed 2026-11-28)'
+    url: https://docs.pytorch.org/docs/2.15/generated/torch.nn.Conv2d.html
+  - title: 'PyTorch documentation: torch.nn.MaxPool2d, version 2.15 (accessed 2026-11-28)'
+    url: https://docs.pytorch.org/docs/2.15/generated/torch.nn.MaxPool2d.html
+  - title: 'torchvision documentation: resnet18 (accessed 2026-11-28)'
+    url: https://docs.pytorch.org/vision/stable/models/generated/torchvision.models.resnet18.html
+status: draft
+---
+
+TODO(owner): Owner note, 2026-11-23: computer vision lessons show real sample images in color where that helps understanding: input samples, learned filters, feature maps, augmentations, and right and wrong predictions. The images come from an openly licensed dataset (check and cite the license, for example Oxford-IIIT Pet, CC BY-SA 4.0). They are static, optimized images (WebP or AVIF, lazy-loaded, width and height set, alt text), generated at build time or by a script from real model runs. There is no JavaScript.
+
+TODO(owner): Draft written by the team (D24); the owner edits and approves. The dataset is Fashion-MNIST (Zalando Research, MIT license, checked on its README and paper page), not Oxford-IIIT Pet: it is 30 MB, so a free CPU runtime trains on it in seconds, and the 800 MB of Oxford-IIIT Pet were not downloaded for this draft; the pictures are gray, so the color maps of the feature-map figure are the only color. Lesson MLE6 is linked, not repeated; its numbers (0.833 and 0.233 on 60 pet photos) are for other photos and cannot be set beside these. Environment: a Colab notebook on a free CPU runtime (D60). What ran: the whole notebook from the top with the solutions injected, on a 4-core Linux machine with two CPU threads (PyTorch 2.15.0 CPU build, torchvision 0.29.2, ResNet-18 `IMAGENET1K_V1`); peak memory 1.2 GB for the notebook. What did not run: Colab, a GPU, Windows, macOS. Makers checked: Fashion-MNIST by Zalando Research (MIT); PyTorch and torchvision by the PyTorch Foundation (Meta origin); ResNet-18 weights are torchvision's. Every maker was checked against the D62 list.
+
+## The question
+
+A shop photographs its articles and wants every picture sorted into one of 10 kinds. It has 10,000 labeled pictures to learn from, or, for a new range, 100. The pictures are 28 by 28 pixels, gray, from Fashion-MNIST (made by Zalando Research, MIT license). *What does a convolution do that a plain layer does not, how much does it gain, and when is a pretrained start the better choice?* The pictures to learn from, by kind:
+
+| kind | pictures | kind | pictures |
+|---|---:|---|---:|
+| T-shirt/top | 942 | Sandal | 989 |
+| Trouser | 1,027 | Shirt | 1,021 |
+| Pullover | 1,016 | Sneaker | 1,022 |
+| Dress | 1,019 | Bag | 990 |
+| Coat | 974 | Ankle boot | 1,000 |
+
+<img src="/images/ml-engineer/cnn-samples.webp" width="1000" height="142" loading="lazy" decoding="async" alt="One gray picture of each of the ten kinds, in a row, left to right: T-shirt/top, Trouser, Pullover, Dress, Coat, Sandal, Shirt, Sneaker, Bag, Ankle boot. Each is a small low-resolution picture of an article on a black background." />
+
+*The first picture of each kind among the pictures used to choose with. Fashion-MNIST, Zalando Research, MIT license.*
+
+By the end you can compute a convolution by hand, say what padding, stride and pooling do to the size of a picture, train a small convolutional network on a CPU and score it against a plain network, set a network from nothing against a pretrained one when only 100 pictures exist, and name two ways it fails on pictures it has not seen.
+
+<Aside type="note" title="You already know this">
+
+**Match.** In *Neural networks and the training loop* (MLE5) a network was a stack of layers whose numbers a loop updated, and in *Training deep models well* (MLE6) a frozen pretrained network with a new last layer beat a network from nothing on 60 photos. Unit 3 runs the same loop on pictures and unit 4 the same recipe on these.
+
+**Diverge.** A plain layer gives every pixel its own column and its own numbers. A convolution reuses the same few numbers at every place of the picture, so a layer of 80 numbers can read a 28 by 28 picture.
+
+</Aside>
+
+## Warm-up
+
+Try each one from memory, then open the answer. Forgot? Follow the link back to that part of the lesson: looking back is part of the review.
+
+1. In lesson [*Neural networks and the training loop*](/ml-engineer/neural-networks-and-training-loop/#3-the-training-loop-and-the-size-of-its-step) (MLE5), write, in the order they run for each batch, the three calls that clear the old slopes, find the new slopes and move every number, for a `loss` and an `optimizer`.
+
+   <details>
+   <summary>answer</summary>
+
+   `optimizer.zero_grad()` (before the forward pass of the batch), `loss.backward()`, `optimizer.step()`.
+
+   </details>
+
+2. In lesson [*Training deep models well: regularization and transfer learning*](/ml-engineer/deep-learning-training-practice/#4-a-pretrained-start) (MLE6), a frozen ResNet-18 gives 512 numbers for each photo and a new last layer reads them for 6 breeds. How many numbers does that layer learn?
+
+   <details>
+   <summary>answer</summary>
+
+   3,078: 512 inputs times 6 breeds, plus 6 biases.
+
+   </details>
+
+## The big idea
+
+A convolutional network reads a picture with small filters that slide over it, so the same few numbers look at every place, and it has far fewer numbers to learn than a plain network that reads every pixel on its own.
+
+## Learn by doing
+
+About 75 minutes, 4 new ideas: a convolution, pooling with shapes and receptive fields, a trained convolutional network read against a plain one, and a pretrained start with 100 pictures. The setup cells downloaded Fashion-MNIST (about 30 MB) and fixed the split before any model ran: the first 10,000 training pictures `Xf` to learn from, the next 5,000 `Xv` to choose with, and the 10,000 pictures of the official test part, scored once. `Xf` and `Xv` are centered and scaled with the mean and standard deviation of the pictures to learn from, 0.286 and 0.354. The cells of units 3 and 4 take about a minute each on two CPU threads.
+
+<OpenInColab />
+
+### 1. A convolution by hand
+
+**Idea.** A *convolution* slides a small grid of numbers, a *filter*, over a picture. At each place it multiplies the 9 pixels under a 3 by 3 filter by the filter's 9 numbers and adds them: one number for each place, and together a *feature map*. The PyTorch page says `Conv2d` computes a 2D cross-correlation, which is this sliding sum. *Padding* adds a border of zeros around the picture, and *stride* is the number of pixels the filter moves at each step. For a picture `n` pixels wide, a filter `f` wide, padding `p` and stride `s` the page gives the size of the output, with the floor of the fraction:
+
+$$
+\left\lfloor \frac{n + 2p - f}{s} \right\rfloor + 1
+$$
+
+**Try it:** slide the filter `K`, which has -1, 0, 1 in each row, over a tiny 6 by 6 picture `IMG` with a dark left half and a bright right half, and check the loop against PyTorch.
+
+```python
+IMG = np.array([[0, 0, 0, 9, 9, 9]] * 6)
+K = np.array([[-1, 0, 1]] * 3)
+
+
+def convolve(image, kernel, padding=0, stride=1):
+    """Slide the kernel over the image; at each place multiply the pixels under it by the kernel and add."""
+    image = np.pad(image, padding)
+    size = kernel.shape[0]
+    out = (image.shape[0] - size) // stride + 1
+    result = np.zeros((out, out), dtype=int)
+    for r in range(out):
+        for c in range(out):
+            window = image[r * stride:r * stride + size, c * stride:c * stride + size]
+            result[r, c] = (window * kernel).sum()
+    return result
+
+
+print(convolve(IMG, K))
+print(convolve(IMG, K, padding=1).shape, convolve(IMG, K, stride=2).shape)
+as_torch = F.conv2d(torch.tensor(IMG, dtype=torch.float32)[None, None], torch.tensor(K, dtype=torch.float32)[None, None])
+print(bool((as_torch[0, 0].numpy() == convolve(IMG, K)).all()))
+```
+
+**Predict:** How big is the output, which columns hold numbers other than 0, and what happens to the size with `padding=1` and with `stride=2`?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+[[ 0 27 27  0]
+ [ 0 27 27  0]
+ [ 0 27 27  0]
+ [ 0 27 27  0]]
+(6, 6) (2, 2)
+True
+```
+
+</details>
+
+*Why:* A 3 by 3 filter fits in 4 places across a 6 pixel row, so the output is 4 by 4. Only the two middle columns are 27: those are the places where the filter straddles the edge, so each of its three rows sees 0 on the left and 9 on the right and adds 9 times 1 for each of three rows. Where the filter sees only dark or only bright the sum is 0. This filter answers to a change from dark to bright, left to right: a vertical edge. With `padding=1` the formula gives (6 + 2 - 3) / 1 + 1 = 6, the size of the picture; with `stride=2` it gives the floor of 1.5 plus 1, so 2. The last line is `True`: the loop and PyTorch agree.
+
+### 2. Pooling, shapes and what one number sees
+
+**Idea.** *Max pooling* keeps the largest number in each 2 by 2 square of a feature map and halves its size; the PyTorch page gives the same floor formula for its output, so an odd last row is dropped. A convolutional network alternates convolutions, which look for patterns, and pools, which shrink. Its numbers are the filters, and they are shared: a convolution of 8 filters of 3 by 3 on one gray channel has 8 times 9 plus 8 numbers, 80, whatever the size of the picture, while a plain layer with 64 neurons reading all 784 pixels has 784 times 64 plus 64, 50,240. The *receptive field* of a number is the part of the picture it depends on. Following a number back through the layers gives a rule of this lesson's own, in which every layer is a window with a stride: each layer adds its window width minus one, times the current step between neighbors, and then multiplies that step by its stride. The 3 by 3 convolutions are windows of 3 with stride 1, and the 2 by 2 pools are windows of 2 with stride 2, so a pool also adds to the field and doubles the step.
+
+**Try it:** build the small network, pass 2 pictures through it layer by layer, count its numbers against a plain network with one hidden layer of 64 neurons, and follow one number of the last map back to the picture.
+
+```python
+def make_cnn():
+    return nn.Sequential(nn.Conv2d(1, 8, 3), nn.ReLU(), nn.MaxPool2d(2), nn.Conv2d(8, 16, 3), nn.ReLU(), nn.MaxPool2d(2), nn.Flatten(), nn.Linear(16 * 5 * 5, 10))
+
+
+def make_plain():
+    return nn.Sequential(nn.Flatten(), nn.Linear(784, 64), nn.ReLU(), nn.Linear(64, 10))
+
+
+def count(model):
+    return sum(p.numel() for p in model.parameters())
+
+
+shape = Xf[:2]
+for layer in make_cnn():
+    shape = layer(shape)
+    print(type(layer).__name__, tuple(shape.shape))
+print(count(make_cnn()), count(make_plain()))
+size, jump = 1, 1
+for kernel, step in [(3, 1), (2, 2), (3, 1), (2, 2)]:                           # the two convolutions and the two pools, in order
+    size += (kernel - 1) * jump
+    jump *= step
+print(size, "pixels wide")
+```
+
+**Predict:** Will the convolutional network have more or fewer numbers to learn than the plain one, and how many pixels wide is the square one number of the last feature map sees?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+Conv2d (2, 8, 26, 26)
+ReLU (2, 8, 26, 26)
+MaxPool2d (2, 8, 13, 13)
+Conv2d (2, 16, 11, 11)
+ReLU (2, 16, 11, 11)
+MaxPool2d (2, 16, 5, 5)
+Flatten (2, 400)
+Linear (2, 10)
+5258 50890
+10 pixels wide
+```
+
+</details>
+
+*Why:* Each tuple is (pictures, maps, rows, columns). The first convolution turns 28 into 26 and gives 8 maps; the pool halves it to 13; the second convolution gives 11 and 16 maps; the pool gives 5, the odd row and column dropped; flattening gives 16 times 5 times 5, 400 numbers, which the last layer reads for the 10 kinds. The network learns 5,258 numbers and the plain one 50,890, 9.7 times as many. The receptive field grows 3, 4, 8, 10: each number of the last 5 by 5 map depends on a square of 10 by 10 of the 28 by 28 picture, so no number of this network sees a whole picture and the last layer puts them together.
+
+### 3. Train it, and score it against a plain network
+
+**Idea.** Training is the loop of lesson MLE5 with a loss for 10 kinds: `F.cross_entropy` turns the 10 scores into chances and takes the log loss of the right kind. Both networks learn from the 10,000 pictures `Xf` for 15 epochs (SGD with momentum 0.9, learning rate 0.02, batches of 64; these settings came from a short trial on the validation pictures), five times each with seeds 0 to 4, and are scored on the 5,000 pictures `Xv`. The plain network is the <Term id="glossary-baseline">baseline</Term>. A second cell shifts the validation pictures sideways by 2, 4 and 6 pixels, the edge filling with black, to see how each copes with pictures that are moved.
+
+**Try it:** train both, five seeds each, and print the median, the lowest and the highest score and the seconds for one network.
+
+```python
+def accuracy(model, images, labels):
+    model.eval()
+    with torch.no_grad():
+        return float((model(images).argmax(1) == labels).float().mean())
+
+
+def fit(model, images, labels, epochs, lr=0.02, batch=64, seed=SEED):
+    """Train with SGD and momentum; return the model. The batches are shuffled again each epoch."""
+    torch.manual_seed(seed)
+    optimizer = torch.optim.SGD(model.parameters(), lr=lr, momentum=0.9)
+    for epoch in range(epochs):
+        model.train()
+        order = torch.randperm(len(images))
+        for start in range(0, len(images), batch):
+            rows = order[start:start + batch]
+            optimizer.zero_grad()
+            F.cross_entropy(model(images[rows]), labels[rows]).backward()
+            optimizer.step()
+    return model
+
+
+scores, seconds = {"cnn": [], "plain": []}, {"cnn": 0.0, "plain": 0.0}
+for seed in range(5):
+    for name, make in [("cnn", make_cnn), ("plain", make_plain)]:
+        torch.manual_seed(seed)
+        model = make()
+        start = time.perf_counter()
+        fit(model, Xf, yf, 15, seed=seed)
+        seconds[name] += time.perf_counter() - start
+        scores[name].append(accuracy(model, Xv, yv))
+for name in scores:
+    print(name, round(statistics.median(scores[name]), 3), round(min(scores[name]), 3), round(max(scores[name]), 3), round(seconds[name] / 5, 1), "s each")
+```
+
+**Predict:** Which scores higher, and is the gap larger than the spread of one network over five seeds?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+cnn 0.864 0.853 0.866 10.3 s each
+plain 0.855 0.849 0.861 1.4 s each
+```
+
+</details>
+
+*Why:* The columns are the median, the lowest and the highest accuracy over the five seeds, and the seconds one network took (seconds depend on the machine). The convolutional network's median is 0.864 against 0.855, a gap of 0.009, but its five scores run from 0.853 to 0.866 and the plain network's from 0.849 to 0.861: the two ranges overlap, and one network moves by 0.013 from seed to seed. On these 10,000 pictures the convolutional network is slightly ahead with 9.7 times fewer numbers to learn, and it takes about 7 times as long on a CPU, 10.3 seconds against 1.4, one measurement (the mean of five runs of each) on a machine that other jobs shared. Nothing here shows a large gain. The next cell shows what the convolution does and does not buy.
+
+**Try it:** shift the validation pictures, train one network of each kind with seed 2026 (the one the figures show), and score each once on the 10,000 test pictures.
+
+```python
+def shifted(images, pixels):
+    """Slide every picture `pixels` columns to the right; the left edge fills with the background (the value of black)."""
+    background = (0 - MEAN) / STD
+    out = torch.full_like(images, background)
+    out[:, :, :, pixels:] = images[:, :, :, :-pixels]
+    return out
+
+
+torch.manual_seed(SEED)
+cnn_main = fit(make_cnn(), Xf, yf, 15)
+torch.manual_seed(SEED)
+plain_main = fit(make_plain(), Xf, yf, 15)
+for name, model in [("cnn", cnn_main), ("plain", plain_main)]:
+    print(name, round(accuracy(model, Xv, yv), 3), [round(accuracy(model, shifted(Xv, p), yv), 3) for p in (2, 4, 6)])
+print("test", round(accuracy(cnn_main, Xtest_n, ytest), 3), round(accuracy(plain_main, Xtest_n, ytest), 3))
+```
+
+**Predict:** Which network loses less accuracy when the pictures are shifted by 2 pixels, and does either still work at 6?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+cnn 0.87 [0.694, 0.288, 0.201]
+plain 0.855 [0.514, 0.265, 0.242]
+test 0.866 0.849
+```
+
+</details>
+
+*Why:* The first number is the accuracy on the validation pictures as they are, the list the accuracy at 2, 4 and 6 pixels. At 2 pixels the convolutional network falls from 0.870 to 0.694 and the plain network from 0.855 to 0.514: the convolution is the more tolerant, because the same filters look at every place and the pool forgives a small move. At 4 pixels both are below 0.3 and at 6 both are near 0.2, twice a flat guess of 0.1 and no use. Neither network ever saw a shifted picture, and a convolutional network is not shift-proof, only less shaky. The last line is the one use of the test pictures: 0.866 for the convolutional network and 0.849 for the plain one, close to their validation scores.
+
+The notebook's picture cell draws what the first convolution learned and what it did to one sneaker. The first row shows the 8 filters of 3 by 3 (red is a positive number, blue a negative one); the second row, under them, the answer of each filter over the sneaker at the left:
+
+<img src="/images/ml-engineer/cnn-filters.webp" width="1000" height="283" loading="lazy" decoding="async" alt="Two rows. At the left of the second row a gray picture of a sneaker, labeled the picture. To its right two rows of eight small images. The top row shows the eight learned filters as three by three squares in blue and red. The bottom row shows the eight feature maps of the sneaker in green and yellow tones: maps 0 and 3 are bright over the empty background and dark over the sneaker, map 4 lights up along the sole, and the others show a few bright spots along the laces and the top edge." />
+
+*The first convolution of the network trained with seed 2026: its 8 filters and its 8 feature maps for the sneaker (the first one among the validation pictures). Pictures: Fashion-MNIST, Zalando Research, MIT license.*
+
+The network gets 652 of the 5,000 validation pictures wrong. The first eight of them, with the kind and what the network read:
+
+<img src="/images/ml-engineer/cnn-mistakes.webp" width="1000" height="183" loading="lazy" decoding="async" alt="Eight gray pictures of clothes in a row, each titled with its true kind and the kind the network read: Pullover read as Shirt, Coat read as Pullover, Dress read as Coat, Sneaker read as Ankle boot, Pullover read as Shirt, Shirt read as Coat, Shirt read as Coat, Dress read as Shirt." />
+
+*Pullover read as Shirt; Coat read as Pullover; Dress read as Coat; Sneaker read as Ankle boot; Pullover read as Shirt; Shirt read as Coat; Shirt read as Coat; Dress read as Shirt. Pictures: Fashion-MNIST, Zalando Research, MIT license.*
+
+### 4. A pretrained start, again, with 100 pictures
+
+**Idea.** Lesson MLE6 froze a ResNet-18 trained on ImageNet, put a new last layer on its 512 outputs and trained only that layer. The torchvision page lists 11,689,512 numbers for `IMAGENET1K_V1`, learned on ImageNet, including its last layer for 1,000 kinds; without that layer the frozen network has the 11,176,512 numbers of lesson MLE6. The same recipe works on these pictures once each gray 28 by 28 picture is repeated into 3 channels, enlarged to 224 by 224 and scaled the way ImageNet pictures are. The cells compare it with the small network of unit 2 from random numbers, with 10 pictures of each kind (100 in all) drawn five different ways from the first 1,000 pictures to learn from. Both are scored on the first 1,000 validation pictures, the same pictures that chose the settings of unit 3, not a held-out part; the settings of this unit (200 steps at 0.01 for the new layer, 100 epochs at 0.02 with batches of 20 for the network) were set once and not tuned on them, but a score on the test pictures would be the stricter report.
+
+**Try it:** extract the 512 numbers of the frozen network for 1,000 pictures to learn from and 1,000 to score, then train both ways on each of the five draws.
+
+```python
+WEIGHTS = models.ResNet18_Weights.IMAGENET1K_V1                               # the numbers learned on ImageNet
+backbone = models.resnet18(weights=WEIGHTS)
+backbone.fc = nn.Identity()                                                   # take off its last layer: 512 numbers come out for each picture
+backbone.eval()
+for parameter in backbone.parameters():
+    parameter.requires_grad = False                                           # frozen
+mean_in, std_in = torch.tensor(WEIGHTS.transforms().mean).view(1, 3, 1, 1), torch.tensor(WEIGHTS.transforms().std).view(1, 3, 1, 1)
+
+
+def features(pictures):
+    """512 numbers for each picture: gray 28 by 28 turned into 3 channels of 224 by 224, scaled as ImageNet pictures are."""
+    out = []
+    with torch.no_grad():
+        for start in range(0, len(pictures), 50):
+            batch = F.interpolate(pictures[start:start + 50].repeat(1, 3, 1, 1), size=224, mode="bilinear", align_corners=False)
+            out.append(backbone((batch - mean_in) / std_in))
+    return torch.cat(out)
+
+
+start = time.perf_counter()
+pool_feat, val_feat = features(X[:1000]), features(X[10000:11000])
+print(pool_feat.shape, val_feat.shape, round(time.perf_counter() - start), "seconds")
+
+
+def draw(seed):
+    """Ten pictures of each class among the first 1,000, chosen at random with this seed: their numbers."""
+    rng = np.random.default_rng(seed)
+    return [int(i) for cls in range(10) for i in rng.choice((yf[:1000] == cls).nonzero().squeeze(1).numpy(), 10, replace=False)]
+
+
+def fit_head(feats, labels, epochs=200, lr=0.01, seed=SEED):
+    """The new last layer: 512 numbers in, 10 out, trained on the stored features with all 100 at once."""
+    torch.manual_seed(seed)
+    head = nn.Linear(512, 10)
+    optimizer = torch.optim.SGD(head.parameters(), lr=lr, momentum=0.9)
+    for epoch in range(epochs):
+        optimizer.zero_grad()
+        F.cross_entropy(head(feats), labels).backward()
+        optimizer.step()
+    return head
+
+
+results = {"pretrained": [], "from nothing": []}
+for k in range(5):
+    chosen = draw(100 + k)
+    head = fit_head(pool_feat[chosen], yf[chosen])
+    results["pretrained"].append(accuracy(head, val_feat, yv[:1000]))
+    torch.manual_seed(SEED)
+    scratch = fit(make_cnn(), Xf[chosen], yf[chosen], 100, batch=20, seed=SEED)
+    results["from nothing"].append(accuracy(scratch, Xv[:1000], yv[:1000]))
+for name, found in results.items():
+    print(name, round(statistics.median(found), 3), round(min(found), 3), round(max(found), 3))
+print("all 10,000 pictures", round(accuracy(cnn_main, Xv[:1000], yv[:1000]), 3), "| trained numbers:", count(make_cnn()), "against", 512 * 10 + 10)
+```
+
+**Predict:** Which scores higher on the 1,000 validation pictures, and is the gap the one of lesson MLE6? How does a network trained on all 10,000 pictures compare?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+torch.Size([1000, 512]) torch.Size([1000, 512]) 56 seconds
+pretrained 0.774 0.742 0.799
+from nothing 0.699 0.675 0.731
+all 10,000 pictures 0.88 | trained numbers: 5258 against 5130
+```
+
+</details>
+
+*Why:* The first line is the shape of the stored numbers and the seconds the frozen network took for 2,000 pictures. The next two give the median, lowest and highest accuracy over the five draws of 100 pictures. The pretrained start has a median of 0.774 and the network from nothing 0.699, a gap of 0.075, and the ranges do not overlap (0.742 to 0.799 against 0.675 to 0.731): with 100 pictures the pretrained start is ahead on every draw. The gap is not that of lesson MLE6, where 60 photos of pets gave 0.833 against 0.233; those are other photos and a harder task, so the two cannot be compared as numbers. Here the small network from nothing already scores 0.699 against a flat guess of 0.1, because 28 by 28 gray pictures of clothes are easy, and the ImageNet numbers were learned on color photographs of other things, which may be a poorer match (not tested here). The same small network trained on all 10,000 pictures scores 0.88 on these 1,000 pictures, above both: 100 pictures cost 0.18 of accuracy against the full set for the network from nothing, and 0.11 for the pretrained start. The last numbers compare what each trains: 5,258 for the small network, 5,130 for the new layer (512 times 10 plus 10) beside the 11,176,512 frozen ones of the network without its last layer. A pretrained start is worth most when the data is least and the pictures are like those it learned from.
+
+<Aside type="tip" title="Remember">
+
+- A convolution slides one small filter over a picture and adds the products at each place; padding, stride and pooling change the size by a floor formula you can compute.
+- A filter's numbers are shared across places, so a convolutional layer has few numbers; here 5,258 against 50,890 for a plain network.
+- On 10,000 pictures the convolutional network scored 0.864 against 0.855, inside the seed-to-seed spread, and took about 7 times as long on a CPU in one measurement on a shared machine.
+- A network that never saw shifted pictures fails on them, the convolutional one less than the plain one: at 2 pixels 0.694 against 0.514.
+- With 100 pictures a frozen pretrained network with a new last layer beat a network from nothing on every draw, 0.774 against 0.699.
+
+**Common trap:** a convolutional network does not care where in the picture an object is. At 4 pixels of shift it scored 0.288.
+
+</Aside>
+
+## Finish it
+
+<Exercise id="ml-engineer-cnns-and-images-1">
+
+**A horizontal edge.** `IMG2` is a tiny image with a dark top half and a bright bottom half. The filter `K` of unit 1 finds vertical edges. Turn it on its side (`K.T`) and put the first column of the convolution of `IMG2` with it, without padding, in the list `answer_1`, as whole numbers. Expected: `answer_1` is a list of 4 whole numbers.
+
+```python
+IMG2 = np.array([[0] * 6] * 3 + [[9] * 6] * 3)                                # given: dark top half, bright bottom half
+turned = convolve(IMG2, K.T)                                                  # given
+answer_1 = None  # replace None with the first column of `turned` as a list of whole numbers
+```
+
+<details>
+<summary>Hint</summary>
+
+`turned` is an array with 4 rows and 4 columns. `turned[:, 0]` is its first column, and `.tolist()` turns an array into a list.
+
+</details>
+
+<details>
+<summary>Half-solution</summary>
+
+```python
+answer_1 = turned[...].tolist()
+```
+
+</details>
+
+<Solution>
+
+```python
+IMG2 = np.array([[0] * 6] * 3 + [[9] * 6] * 3)
+turned = convolve(IMG2, K.T)
+answer_1 = [int(v) for v in turned[:, 0]]
+```
+
+[0, 27, 27, 0]: turned on its side, the filter answers where dark meets bright from top to bottom. The first column is 0 at row 0, where the filter sees only dark, 27 at rows 1 and 2, where it holds the edge between the third and the fourth row of the picture, and 0 at row 3, where it sees only bright. The filter `K` of unit 1 gives 0 at every place of this picture: a filter answers only to the pattern it holds.
+
+</Solution>
+
+</Exercise>
+
+## On your own
+
+<Exercise id="ml-engineer-cnns-and-images-2">
+
+**A bigger first filter.** Before you start, say in one sentence what you expect: with filters of 5 by 5 instead of 3 by 3, will the last feature map be bigger or smaller than 5 by 5? Then write the cell yourself, in the empty cell of the notebook: build a network with a convolution of 4 filters of 5 by 5, a ReLU, a 2 by 2 max pool, a convolution of 8 filters of 3 by 3, a ReLU, a 2 by 2 max pool, a flatten and a linear layer to 10 kinds (find the number of inputs of the linear layer from the shape of a batch that has gone through the layers before it). Put the number of numbers the linear layer takes in and the number of numbers the whole network learns in the list `answer_2`. Expected: `answer_2` is a list of two whole numbers.
+
+<details>
+<summary>Hint</summary>
+
+Build the layers before the linear one as `nn.Sequential`, pass `Xf[:1]` through them and read the size of the flattened output; then build the whole network and count with `count`.
+
+</details>
+
+<details>
+<summary>Half-solution</summary>
+
+```python
+front = nn.Sequential(nn.Conv2d(1, 4, 5), ..., nn.Flatten())
+inputs = front(Xf[:1]).shape[1]
+```
+
+</details>
+
+<Solution>
+
+```python
+front = nn.Sequential(nn.Conv2d(1, 4, 5), nn.ReLU(), nn.MaxPool2d(2), nn.Conv2d(4, 8, 3), nn.ReLU(), nn.MaxPool2d(2), nn.Flatten())
+inputs = front(Xf[:1]).shape[1]
+whole = nn.Sequential(front, nn.Linear(inputs, 10))
+answer_2 = [inputs, count(whole)]
+```
+
+[200, 2410]: with filters of 5 by 5 the sizes are 28, 24, 12, 10 and 5, so the last map is 5 by 5 again, not smaller, and the 8 maps give 8 times 5 times 5 = 200 numbers for the linear layer. The count is 104 in the first convolution (4 times 25 plus 4), 296 in the second (8 times 4 times 9 plus 8) and 2,010 in the linear layer (200 times 10 plus 10): 2,410 in all, less than half of the 5,258 of unit 2.
+
+</Solution>
+
+</Exercise>
+
+## Check yourself
+
+1. Without looking back: a colleague trains a convolutional network on product pictures that are all taken upright, and says it will work on pictures from a phone held sideways because "a convolutional network does not care where things are". Name what the shift test of unit 3 showed and what you would run to check the claim.
+
+   <details>
+   <summary>answer</summary>
+
+   A convolutional network is only less shaky than a plain one, not shift-proof: at 2 pixels the convolutional network fell from 0.870 to 0.694 and at 4 pixels to 0.288. Run the network on the validation pictures moved or turned the way the phone pictures will be, and score them.
+
+   </details>
+
+<Exercise id="ml-engineer-cnns-and-images-3">
+
+**Spot the flaw.** A colleague wants to know whether the network of unit 3 (`cnn_main`) copes with pictures turned on their side, rotates the 5,000 validation pictures with `torch.rot90`, and reports that rotating does not hurt. Find out what the call really did, turn each picture a quarter turn, and put the accuracy of `cnn_main` on the rotated validation pictures, rounded to 3 decimals, in `answer_3`. Expected: `answer_3` is a number between 0 and 1.
+
+```python
+turned_val = torch.rot90(Xv, 4, (2, 3))                                       # colleague: "a quarter turn of the validation pictures"
+answer_3 = round(accuracy(cnn_main, turned_val, yv), 3)
+# change the rotation so that it turns each picture, then score it
+```
+
+<details>
+<summary>Hint</summary>
+
+The second number of `torch.rot90` counts quarter turns. How many turns bring a picture back to where it started? Compare `turned_val` with `Xv` with `torch.equal`.
+
+</details>
+
+<details>
+<summary>Half-solution</summary>
+
+```python
+turned_val = torch.rot90(Xv, 1, (2, 3))
+```
+
+</details>
+
+<Solution>
+
+```python
+turned_val = torch.rot90(Xv, 1, (2, 3))
+answer_3 = round(accuracy(cnn_main, turned_val, yv), 3)
+```
+
+0.045. `torch.rot90(Xv, 4, (2, 3))` turns each picture four quarter turns, a full turn, so the colleague scored the pictures as they were: 0.870, which is the number the colleague read as "rotating does not hurt". One quarter turn leaves 0.045, below the 0.1 of a flat guess: the network reads the turned pictures as the wrong kind more often than chance would. A convolutional network is built for shifts, and it learned nothing about turns. Test the moves and turns the new data will have, and score them.
+
+</Solution>
+
+</Exercise>
+
+**Can you do it?** *I can compute a convolution by hand and the size of what padding, stride and pooling leave, count the numbers of a convolutional network against a plain one, train it on a CPU and score it with a baseline, and test it on pictures that are moved or turned.*
+Test: Exercise ml-engineer-cnns-and-images-2, done from the notebook without opening the hints.
+
+The pattern to remember: **slide a shared filter, shrink with a pool, count the numbers, score it against a plain network and against pictures it did not learn from, and start from a pretrained network when the pictures are few.** The next lesson, *Attention and transformers from scratch* (MLE21), builds the other architecture of the track.

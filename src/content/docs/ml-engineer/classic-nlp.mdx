@@ -1,0 +1,486 @@
+---
+id: ml-engineer-classic-nlp
+title: 'Classic NLP: TF-IDF, text classification, named entities and topics'
+short_title: Classic NLP
+description: Build a TF-IDF text classifier, extract named entities and find topics, and know when these beat a large model.
+stage: ml-engineer
+order: 230
+level: advanced
+duration: 80
+objectives:
+  - Compute TF-IDF by hand, check it against scikit-learn and read what a linear text classifier learns
+  - Extract named entities with a small spaCy model and score them against a list a reader wrote first
+  - Find topics in a corpus with NMF and say what a topic is not
+  - Say when a classic method is enough, with its cost beside the encoder's
+prerequisites:
+  - ml-engineer-text-embeddings-and-transformers
+  - data-scientist-logistic-regression-in-practice
+notebook: notebooks/ml-engineer/ml-engineer-classic-nlp.ipynb
+reviewed: 2026-11-28
+sources:
+  - title: 'scikit-learn documentation: Text feature extraction, TF-IDF term weighting (accessed 2026-11-28)'
+    url: https://scikit-learn.org/stable/modules/feature_extraction.html#text-feature-extraction
+  - title: 'scikit-learn documentation: sklearn.decomposition.NMF (accessed 2026-11-28)'
+    url: https://scikit-learn.org/stable/modules/generated/sklearn.decomposition.NMF.html
+  - title: 'spaCy documentation: Linguistic features, Named Entity Recognition 101 (accessed 2026-11-28)'
+    url: https://spacy.io/usage/linguistic-features#named-entities
+  - title: 'spaCy documentation: English trained pipelines, en_core_web_sm (accessed 2026-11-28)'
+    url: https://spacy.io/models/en
+status: draft
+---
+
+TODO(owner): Draft written by the team (D24); the owner edits and approves. Environment: a Colab notebook on a free CPU runtime (D60), because the lesson is many small experiments on one corpus. What ran: the whole notebook from the top, with the solutions injected, on a 4-core Linux machine with two CPU threads (scikit-learn 1.9.1, spaCy 3.8.18 with `en_core_web_sm` 3.8.0, sentence-transformers 6.3.0), peak memory 0.7 GB. What did not run: Colab itself, a GPU, Windows and macOS. The corpus is the eight SQL lessons of lesson MLE7 (tag `v1.0.0`). The eight customer notes of unit 3 are invented and their entity list was written before the model ran; the people do not exist. Makers checked: spaCy and `en_core_web_sm` are by Explosion (Berlin), the model's own metadata says MIT license and names OntoNotes 5 and WordNet 3.0 among its sources; scikit-learn is a community project (BSD); the encoder is `sentence-transformers/all-MiniLM-L6-v2` (Apache 2.0, as in lesson MLE7). Every maker was checked against the D62 list.
+
+## The question
+
+Lesson MLE7 split 220 paragraphs of the SQL lessons 75 to 25 and found that counts of words and a pretrained encoder both name the lesson of 38 of the 55 held-out paragraphs, 0.691 each. A teammate wants more from the same text than a label: *which words carry the decision, which names and amounts does a paragraph mention, which themes run through the lessons, and what does each tool cost?* Unit 1 weighs the words of three one-sentence documents by hand:
+
+| document | sentence |
+|---|---|
+| 0 | A CTE gives one step of a query a name. |
+| 1 | A window function keeps every row. |
+| 2 | A CTE lasts for one statement. |
+
+By the end you can compute TF-IDF by hand and match scikit-learn, read a text classifier through its weights and its errors, score a named-entity tagger against a list a reader wrote first, say what a topic is and is not, and put a price beside the encoder's score.
+
+<Aside type="note" title="You already know this">
+
+**Match.** In *Text as numbers: tokens, embeddings and transformers* (MLE7) a TF-IDF baseline and a logistic regression named the lesson of a paragraph as well as the encoder did, 0.691. Unit 2 runs that same model on the same split and opens it.
+
+**Diverge.** There the weights were a means to a score. Here the weights, the entities and the topics are the result, and each has a way of being wrong that a score does not show.
+
+</Aside>
+
+## Warm-up
+
+Try each one from memory, then open the answer. Forgot? Follow the link back to that part of the lesson: looking back is part of the review.
+
+1. In lesson [*Text as numbers: tokens, embeddings and transformers*](/ml-engineer/text-embeddings-and-transformers/#4-a-baseline-first-then-a-pretrained-encoder) (MLE7), which scored higher on the 55 held-out paragraphs, the TF-IDF baseline or the encoder with a logistic regression, and which one did the lesson say to keep?
+
+   <details>
+   <summary>answer</summary>
+
+   Neither: both got 0.691 (38 of 55). The lesson kept the baseline, which needs no download and runs in a blink, until something beats it by more than the splits move.
+
+   </details>
+
+2. In lesson [*scikit-learn pipelines: one leakage-safe object*](/ml-engineer/sklearn-pipelines-and-column-transformers/#3-what-a-step-learns-it-learns-in-fit) (MLE1), which rows may a step that learns a number from the data call `fit` on? Write the two calls that learn from `X_train` and then apply what was learned to `X_test`, for a step called `step`.
+
+   <details>
+   <summary>answer</summary>
+
+   The training rows only. `step.fit(X_train)` and then `step.transform(X_test)`.
+
+   </details>
+
+## The big idea
+
+Classic text tools turn words into counts and counts into things you can read, weights, entity labels and topics, and each says exactly what it counted and can be wrong in its own way.
+
+## Learn by doing
+
+About 80 minutes, 4 new ideas: TF-IDF weights, a classifier read through its weights, entities scored against a reader's list, topics. The setup cells read the corpus of lesson MLE7 (eight SQL lessons, 220 paragraphs, 7,548 words; if a download stops with a message about 429, too many requests, wait a minute and run the cell again; a clone of the repository can be used instead, and its copy of the lessons may differ slightly from the tag), its 16 questions and its split (165 and 55 paragraphs, seed 2026), and load the small English pipeline `en_core_web_sm` of spaCy. Everything runs on two CPU threads, the size of a free Colab CPU, and no cell takes more than about 10 seconds once the models are downloaded.
+
+<OpenInColab />
+
+### 1. TF-IDF by hand
+
+**Idea.** *TF-IDF* gives each word of a document one number: how often the word occurs in the document, times a weight that is smaller the more documents hold the word. scikit-learn's page gives the weight of a word `t` as
+
+$$
+\text{idf}(t) = \ln\frac{1+n}{1+\text{df}(t)} + 1
+$$
+
+where `n` is the number of documents and `df(t)` the number of documents that contain `t`. Each document's row is then divided by its length, so every row has length 1. A word in every document gets the lowest weight; a word in one gets the highest.
+
+**Try it:** weigh the three sentences by hand, then compare with `TfidfVectorizer`.
+
+```python
+DOCS = ["A CTE gives one step of a query a name.",
+        "A window function keeps every row.",
+        "A CTE lasts for one statement."]
+n = len(DOCS)
+tokens = [re.findall(r"(?u)\b\w\w+\b", doc.lower()) for doc in DOCS]               # scikit-learn's default: words of two or more letters
+vocab = sorted({word for words in tokens for word in words})
+df = {word: sum(word in words for words in tokens) for word in vocab}              # in how many documents does the word occur
+idf = {word: math.log((1 + n) / (1 + df[word])) + 1 for word in vocab}             # scikit-learn's smoothed idf
+by_hand = []
+for words in tokens:
+    raw = [words.count(word) * idf[word] for word in vocab]                        # count times idf
+    length = math.sqrt(sum(value * value for value in raw))
+    by_hand.append([value / length for value in raw])                              # scale the row to length 1
+by_hand = np.array(by_hand)
+library = TfidfVectorizer().fit(DOCS)
+print(len(vocab), list(library.get_feature_names_out()) == vocab)
+print({word: (df[word], round(idf[word], 3)) for word in ["cte", "name", "one", "every"]})
+print({word: round(float(value), 3) for word, value in zip(vocab, by_hand[0]) if value > 0})
+print(float(np.abs(by_hand - library.transform(DOCS).toarray()).max()) < 1e-12)
+```
+
+**Predict:** In the first sentence, will all its words get the same weight? Which words will weigh most?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+15 True
+{'cte': (2, 1.288), 'name': (1, 1.693), 'one': (2, 1.288), 'every': (1, 1.693)}
+{'cte': 0.307, 'gives': 0.403, 'name': 0.403, 'of': 0.403, 'one': 0.307, 'query': 0.403, 'step': 0.403}
+True
+```
+
+</details>
+
+*Why:* The three sentences hold 15 different words (the one-letter `a` is not a word for scikit-learn's default). `cte` and `one` occur in 2 of the 3 documents, so their idf is 1.288; `name` and `every` occur in 1, idf 1.693. In the first sentence five words occur once in the document and in no other document, and weigh 0.403 each; `cte` and `one` weigh 0.307, less because a rarer word counts for more. The last line is `True`: the hand count and the library agree to 1e-12. TF-IDF is arithmetic you can do on paper.
+
+### 2. A linear classifier you can read
+
+**Idea.** The head of lesson MLE7 is a logistic regression on TF-IDF columns. It keeps one weight for each term and each lesson, and a paragraph's score for a lesson is the sum of the weights of its terms times their TF-IDF values. So the terms with the highest weight for a lesson are the evidence the model uses, and its mistakes can be read against the text. A <Term id="glossary-baseline">baseline</Term> is also priced: seconds, and numbers to keep.
+
+**Try it:** run the baseline of lesson MLE7 again on the same split, print its strongest terms for three lessons, and compare the paragraphs it gets wrong with the ones it gets right.
+
+```python
+train_text, test_text, train_lesson, test_lesson = train_test_split(texts, labels, test_size=0.25, random_state=SEED, stratify=labels)
+questions, question_lesson = [q for q, _ in PROBE], [lesson for _, lesson in PROBE]
+grid = {"C": [1, 10, 100]}                                                    # the head picks its C by 5-fold cross-validation on the training paragraphs
+
+tfidf = TfidfVectorizer(sublinear_tf=True, ngram_range=(1, 2)).fit(train_text)
+baseline = GridSearchCV(LogisticRegression(max_iter=3000), grid, cv=5).fit(tfidf.transform(train_text), train_lesson)
+predicted = baseline.predict(tfidf.transform(test_text))
+print(len(tfidf.vocabulary_), baseline.best_params_, round(float(np.mean(predicted == np.array(test_lesson))), 3),
+      int(np.sum(baseline.predict(tfidf.transform(questions)) == np.array(question_lesson))), "of", len(questions))
+terms = tfidf.get_feature_names_out()
+linear = baseline.best_estimator_
+for lesson in ["ctes", "window-functions", "case-expressions"]:
+    top = np.argsort(-linear.coef_[list(linear.classes_).index(lesson)])[:5]
+    print(lesson, [terms[i] for i in top])
+size = np.array([len(text.split()) for text in test_text])
+right = predicted == np.array(test_lesson)
+print(int((~right).sum()), "wrong; median words of a wrong paragraph", statistics.median(size[~right].tolist()), "and of a right one", statistics.median(size[right].tolist()))
+```
+
+**Predict:** Will the terms that head `ctes`, `window-functions` and `case-expressions` be the names of the ideas, or something else? Will the paragraphs it gets wrong be longer or shorter than the ones it gets right?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+4284 {'C': 100} 0.691 15 of 16
+ctes ['step', 'harbor', 'daily', 'the chain', 'days']
+window-functions ['beside', '14', '14 rows', 'cafe', 'share']
+case-expressions ['case', '50', 'else', 'prices', 'premium']
+17 wrong; median words of a wrong paragraph 22 and of a right one 31.0
+```
+
+</details>
+
+*Why:* The first line is the number of terms (words and pairs of words) learned from 165 paragraphs, the `C` the cross-validation picked, the score on the 55 held-out paragraphs and the questions: 0.691 and 15 of 16, as in lesson MLE7. `C` is 100, the top of the grid, so a larger one might do better; it was not tried. Only `case-expressions` is headed by the name of its idea (`case`, `else`). `ctes` is headed by `step`, `harbor`, `daily` and `the chain`, the words of the cafe stories that lesson tells, and `window-functions` by `beside`, `14` and `14 rows`. The model learned the examples of each lesson, which names a new paragraph of the same lessons and would not recognize a paragraph about the same idea written for another course. The 17 wrong paragraphs have a median of 22 words and the right ones 31: short paragraphs give a model fewer words to count. That is one split of 55 paragraphs, a hint to check, not a finding.
+
+**Try it:** price the baseline beside the encoder of lesson MLE7: time turning the paragraphs into numbers with TF-IDF and with the encoder, then fitting a logistic regression on each, each as the median of three timings.
+
+```python
+def median_seconds(work, repeats=3):
+    """The median of a few timings: one timing on a machine that other jobs share is not a measurement."""
+    runs = []
+    for _ in range(repeats):
+        start = time.perf_counter()
+        work()
+        runs.append(time.perf_counter() - start)
+    return statistics.median(runs)
+
+
+encoder = SentenceTransformer("sentence-transformers/all-MiniLM-L6-v2", revision="1110a243fdf4706b3f48f1d95db1a4f5529b4d41", device="cpu")
+encoder.encode(train_text[:8])                                                # warm-up: the first call loads what the encoder needs
+
+
+def tfidf_numbers():
+    vectorizer = TfidfVectorizer(sublinear_tf=True, ngram_range=(1, 2)).fit(train_text)
+    return vectorizer.transform(train_text), vectorizer.transform(test_text)
+
+
+def encoder_numbers():
+    return encoder.encode(train_text), encoder.encode(test_text)
+
+
+seconds_tfidf, seconds_encoder = median_seconds(tfidf_numbers), median_seconds(encoder_numbers)
+print(round(seconds_tfidf, 3), round(seconds_encoder, 2), round(seconds_encoder / seconds_tfidf), "times to turn the paragraphs into numbers")
+for kind, make in [("TF-IDF", tfidf_numbers), ("encoder", encoder_numbers)]:
+    train_numbers, _ = make()
+    print(kind, train_numbers.shape[1], "numbers for each paragraph,", round(median_seconds(lambda: LogisticRegression(C=10, max_iter=3000).fit(train_numbers, train_lesson)), 3), "seconds to fit the head")
+```
+
+**Predict:** How many times faster will TF-IDF be at turning the paragraphs into numbers, and which head will take longer to fit?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+0.016 2.02 123 times to turn the paragraphs into numbers
+TF-IDF 4284 numbers for each paragraph, 0.205 seconds to fit the head
+encoder 384 numbers for each paragraph, 0.013 seconds to fit the head
+```
+
+</details>
+
+*Why:* The first line is the seconds TF-IDF took to learn its vocabulary and turn the 165 training and 55 held-out paragraphs into numbers (0.016), the seconds the encoder took for the same paragraphs (2.02) and their ratio, 123 in this run: roughly a hundred times. The next two lines are the seconds to fit the logistic regression: 0.205 for the 4,284 TF-IDF columns and 0.013 for the encoder's 384, so the head is the part where the encoder is cheaper. Added up, the baseline takes about 0.22 seconds and the encoder about 2.03, several times as long, and the encoder also needs a download of about 90 MB. Seconds depend on the machine and on what else it is doing: the grid-search cell of unit 2 took 13 seconds in a run where the libraries could use every core of a busy machine and 2 seconds once the notebook limited them to two threads, the size of a free Colab CPU (both recorded runs are in the review file), so the notebook limits the threads and times a few runs. The baseline gave 0.691 and the encoder 0.691 in lesson MLE7, so for naming the lesson of a paragraph the classic method gives the same score for a fraction of the time. A score alone would have hidden that.
+
+### 3. Named entities, checked against the text
+
+**Idea.** A *named entity* is, in spaCy's words, a "real-world object" that is assigned a name, such as a person, a country, a date or an amount; the pipeline predicts a label for each span from the examples it was trained on, so, as the page warns, it "doesn't always work perfectly". `en_core_web_sm` is a small English pipeline from Explosion (MIT license); its own metadata lists OntoNotes 5 among its sources, and the spaCy models page gives its genre as web written text (blogs, news, comments). To check it, a reader writes down the entities of eight invented customer notes before the model runs, and the cell scores the model on five labels. Then it tags the 220 paragraphs of the SQL lessons, which it never saw.
+
+**Try it:** score the tagger on the notes, and count what it calls the SQL words.
+
+```python
+nlp = spacy.load("en_core_web_sm")
+NOTES = [   # eight invented customer notes (the people do not exist) and the entities a reader finds in them, written before the model was run
+    ("Maria Lopez said her latte was cold on March 3 at the Harbor store in Alameda, and asked for $4.75 back.",
+     [("Maria Lopez", "PERSON"), ("March 3", "DATE"), ("Alameda", "GPE"), ("$4.75", "MONEY")]),
+    ("Order 1042 was charged twice at 8:15 a.m. last Friday, once for $12.50 and again for $12.50.",
+     [("8:15 a.m.", "TIME"), ("last Friday", "DATE"), ("$12.50", "MONEY")]),
+    ("James Carter from Berkeley joined the loyalty program on June 14 and has not received a card.",
+     [("James Carter", "PERSON"), ("Berkeley", "GPE"), ("June 14", "DATE")]),
+    ("The Campus store in Berkeley opened on September 3, 2024, and sells coffee for $3.50.",
+     [("Berkeley", "GPE"), ("September 3, 2024", "DATE"), ("$3.50", "MONEY")]),
+    ("Priya Raman asked whether the Old Town store in Oakland will open before 7 a.m. on Saturdays.",
+     [("Priya Raman", "PERSON"), ("Oakland", "GPE"), ("7 a.m.", "TIME"), ("Saturdays", "DATE")]),
+    ("On January 1 the Harbor store was closed, so Elena Petrova ordered from Old Town instead.",
+     [("January 1", "DATE"), ("Elena Petrova", "PERSON")]),
+    ("Samuel Okafor paid $9.00 on April 1, 2026 in Alameda and got a receipt for $90.00.",
+     [("Samuel Okafor", "PERSON"), ("$9.00", "MONEY"), ("April 1, 2026", "DATE"), ("Alameda", "GPE"), ("$90.00", "MONEY")]),
+    ("Please call Dana Whitfield about the refund of $6.25 for the order in Oakland.",
+     [("Dana Whitfield", "PERSON"), ("$6.25", "MONEY"), ("Oakland", "GPE")]),
+]
+KINDS = {"PERSON", "GPE", "DATE", "TIME", "MONEY"}                             # the labels the notes were read for
+gold, got = set(), set()
+for k, (note, entities) in enumerate(NOTES):
+    gold |= {(k, text, label) for text, label in entities}
+    got |= {(k, ent.text, ent.label_) for ent in nlp(note).ents if ent.label_ in KINDS}
+hit = gold & got
+print(len(gold), len(got), len(hit), round(len(hit) / len(got), 3), round(len(hit) / len(gold), 3))
+print("missed", sorted(gold - got))
+print("extra", sorted(got - gold))
+bare = lambda found: {(k, text.lstrip("$"), label) for k, text, label in found}      # the model leaves the dollar sign out of an amount: compare without it
+hit_bare = bare(gold) & bare(got)
+print(len(hit_bare), round(len(hit_bare) / len(got), 3), round(len(hit_bare) / len(gold), 3), sorted(bare(gold) - bare(got)))
+docs = list(nlp.pipe(texts, batch_size=32))
+counts = Counter(ent.label_ for doc in docs for ent in doc.ents)
+print(len(docs), sum(counts.values()), counts.most_common(6))
+keywords = {"NULL", "WHERE", "HAVING", "JOIN", "LEFT JOIN", "CASE", "COALESCE", "SELECT", "GROUP BY", "INNER JOIN", "ON", "SQL", "LIMIT", "CTE"}
+sql_words = Counter((ent.text, ent.label_) for doc in docs for ent in doc.ents if ent.text in keywords)
+print(sum(sql_words.values()), sql_words.most_common(4))
+print(sum(count for (text, label), count in sql_words.items() if label == "ORG"), counts["ORG"])
+```
+
+**Predict:** What share of the entities the model reports for those five labels are right, and what share of the 27 the reader wrote does it find (and what changes if an amount counts as right without its dollar sign)? Which label will it give to a word like `NULL`?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+27 27 20 0.741 0.741
+missed [(0, '$4.75', 'MONEY'), (1, '$12.50', 'MONEY'), (2, 'Berkeley', 'GPE'), (3, '$3.50', 'MONEY'), (6, '$9.00', 'MONEY'), (6, '$90.00', 'MONEY'), (7, '$6.25', 'MONEY')]
+extra [(0, '4.75', 'MONEY'), (1, '1042', 'DATE'), (1, '12.50', 'MONEY'), (3, '3.50', 'MONEY'), (6, '9.00', 'MONEY'), (6, '90.00', 'MONEY'), (7, '6.25', 'MONEY')]
+26 0.963 0.963 [(2, 'Berkeley', 'GPE')]
+220 891 [('CARDINAL', 444), ('DATE', 176), ('ORG', 137), ('ORDINAL', 47), ('PERSON', 33), ('GPE', 20)]
+83 [(('NULL', 'ORG'), 45), (('SQL', 'ORG'), 13), (('GROUP BY', 'ORG'), 8), (('CTE', 'ORG'), 5)]
+83 137
+```
+
+</details>
+
+*Why:* The first line is the entities the reader wrote (27), the entities the model reports for the five labels (27), the ones that match exactly (20), and the share of the reported that are right and the share of the 27 found, 0.741 each. Six of the seven misses are amounts: the model's span is `4.75`, not `$4.75`, because it leaves the dollar sign outside, so an exact match fails although the amount is found. Two other differences are real: `1042`, the order number, is tagged a DATE, as a year would be, and Berkeley in the note about James Carter is tagged an organization, not a place. The fourth line compares the amounts without the sign: 26 of 27 right (0.963), missing only that Berkeley. So on clean sentences the small model is strong, and whether the dollar sign counts is a decision for the program that reads the entity, which must add it back. The last three lines are the 220 paragraphs it never saw: 891 entities, 444 of them CARDINAL (numbers such as order numbers), and 83 words from a list of SQL words, `NULL` 45 times, `SQL` 13, `GROUP BY` 8, `CTE` 5, all tagged ORG: 83 of the 137 organizations in the corpus, 61 percent, are SQL words in capitals. A tagger reports what looks like its training text; a count of its entities on text from another field is a count of its mistakes as much as of its finds.
+
+### 4. Topics, and what a topic is not
+
+**Idea.** *Non-negative matrix factorization* (NMF) splits a table of non-negative numbers into two smaller ones whose product approximates it; scikit-learn's page says this can be used for topic extraction. Here the table is the TF-IDF of the 220 paragraphs (paragraphs by words) with the commonest and the rarest words dropped. One factor is 8 *topics*, each a set of word weights; the other says how much of each topic a paragraph holds. Nobody tells the method which lesson a paragraph came from. A paragraph is given the topic it holds most of, and each topic is described by its five heaviest words and by the lesson most of its paragraphs come from.
+
+**Try it:** fit 8 topics, print each, and count the paragraphs that sit in the topic that matches their own lesson.
+
+```python
+topic_vectorizer = TfidfVectorizer(stop_words="english", min_df=3, max_df=0.5, sublinear_tf=True)        # drop words in over half of the paragraphs and in fewer than 3
+matrix = topic_vectorizer.fit_transform(texts)
+factor = NMF(n_components=8, init="nndsvd", random_state=SEED, max_iter=500)
+mix = factor.fit_transform(matrix)                                              # one row of 8 topic weights for each paragraph
+words = topic_vectorizer.get_feature_names_out()
+strongest = mix.argmax(axis=1)
+for k, weights in enumerate(factor.components_):
+    members = Counter(label for label, topic in zip(labels, strongest) if topic == k)
+    lesson, share = members.most_common(1)[0]
+    print(k, [words[i] for i in np.argsort(-weights)[:5]], sum(members.values()), lesson, round(share / sum(members.values()), 2))
+matching = sum(Counter(label for label, topic in zip(labels, strongest) if topic == k).most_common(1)[0][1] for k in range(8))
+print(matching, "of", len(texts), round(matching / len(texts), 3))
+```
+
+**Predict:** How many of the 8 topics will be one lesson's paragraphs and little else? What share of the paragraphs will land in the topic that matches their own lesson?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+0 ['expected', 'columns', 'rows', 'excel', 'row'] 25 inner-join 0.32
+1 ['null', 'join', 'left', 'value', 'test'] 38 null-handling 0.34
+2 ['try', 'run', 'steps', 'small', 'idea'] 31 left-join-anti-join 0.23
+3 ['cafe', 'query', 'page', 'chain', 'use'] 16 ctes 0.44
+4 ['month', 'day', 'start', 'date', 'timestamp'] 25 dates-and-time 0.76
+5 ['store', 'orders', 'harbor', 'days', 'old'] 27 group-by-having 0.3
+6 ['customer', 'customers', 'order', 'walk', 'canceled'] 24 left-join-anti-join 0.5
+7 ['group', 'groups', 'row', 'count', 'column'] 34 group-by-having 0.32
+85 of 220 0.386
+```
+
+</details>
+
+*Why:* Each line is the topic number, its five heaviest words, its number of paragraphs, the lesson most of them come from and that lesson's share. Only topic 4, about dates, is mostly one lesson (0.76); the other seven are between 0.23 and 0.50. Topics 0 and 2 are built from the way the lessons are written, `expected`, `columns`, `rows` and `try`, `run`, `steps`, `idea`, not from a subject. Left join heads two topics and group by heads two, and window functions and case expressions head none. In all 85 of the 220 paragraphs, 0.386, sit in the topic that matches their own lesson. A topic is a set of words that tend to occur together, which is sometimes a subject, sometimes a writing habit, and never a label.
+
+<Aside type="tip" title="Remember">
+
+- TF-IDF is a count times a rarity weight, then scaled to length 1; the hand arithmetic and the library match.
+- A linear text classifier shows its evidence as weights, and the heaviest terms can be a lesson's examples, not its idea.
+- A tagger is scored against a list written before it ran, on the labels you need; it can be right about a span and still differ on its edges.
+- A topic is words that go together, not a label, and some topics describe how the text is written.
+- Price a model beside its score: here the baseline ties the encoder.
+
+**Common trap:** eight topics mean eight subjects, one for each lesson. Window functions and case expressions headed none, and two topics described how the lessons are written.
+
+</Aside>
+
+## Finish it
+
+<Exercise id="ml-engineer-classic-nlp-1">
+
+**Words only.** The baseline of unit 2 uses single words and pairs of words. Fit a TF-IDF with single words only (`sublinear_tf=True`, no pairs) on the training paragraphs, fit a logistic regression with `C=10` on it, and put two numbers in the list `answer_1`: the number of terms the vectorizer keeps, and the accuracy on the held-out paragraphs, rounded to 3 decimals. Expected: `answer_1` is a list of two numbers: a whole number of terms and an accuracy between 0 and 1.
+
+```python
+tfidf_1 = TfidfVectorizer(sublinear_tf=True)                                  # given: single words only
+matrix_1 = tfidf_1.fit_transform(train_text)                                  # given: fitted on the training paragraphs only
+model_1 = LogisticRegression(C=10, max_iter=3000).fit(matrix_1, train_lesson)       # given
+answer_1 = None  # replace None with [number of terms, accuracy on the held-out paragraphs, rounded to 3 decimals]
+```
+
+<details>
+<summary>Hint</summary>
+
+The vectorizer keeps its terms in `vocabulary_`. The model scores held-out paragraphs only after the vectorizer has turned them into numbers, with the vectorizer fitted on the training paragraphs.
+
+</details>
+
+<details>
+<summary>Half-solution</summary>
+
+```python
+answer_1 = [len(tfidf_1.vocabulary_), round(float(model_1.score(..., test_lesson)), 3)]
+```
+
+</details>
+
+<Solution>
+
+```python
+tfidf_1 = TfidfVectorizer(sublinear_tf=True)
+matrix_1 = tfidf_1.fit_transform(train_text)
+model_1 = LogisticRegression(C=10, max_iter=3000).fit(matrix_1, train_lesson)
+answer_1 = [len(tfidf_1.vocabulary_), round(float(model_1.score(tfidf_1.transform(test_text), test_lesson)), 3)]
+```
+
+[824, 0.691]: single words give 824 terms against the 4,284 of words and pairs, and the same accuracy, 0.691. On this split the 3,460 extra terms added nothing a held-out paragraph could use, and a smaller vocabulary is a smaller model to keep.
+
+</Solution>
+
+</Exercise>
+
+## On your own
+
+<Exercise id="ml-engineer-classic-nlp-2">
+
+**How many paragraphs does the baseline need?** Before you start, say in one sentence what you expect: with a quarter of the training paragraphs, will the held-out accuracy be above or below half of what the full training part gives? Then write the cell yourself, in the empty cell of the notebook: for the first 41, 82 and all 165 training paragraphs (`train_text[:n]` and `train_lesson[:n]`), fit a TF-IDF (`sublinear_tf=True`, single words and pairs) on those paragraphs only, fit a logistic regression with `C=10`, and put the three accuracies on the held-out paragraphs, rounded to 3 decimals, in the list `answer_2`. Expected: `answer_2` is a list of three numbers between 0 and 1.
+
+<details>
+<summary>Hint</summary>
+
+Write the loop over `(41, 82, 165)` once: slice the lists, fit a new vectorizer on the slice, fit the model, score it on `tfidf_n.transform(test_text)`.
+
+</details>
+
+<details>
+<summary>Half-solution</summary>
+
+```python
+answer_2 = []
+for count in (41, 82, 165):
+    ...
+```
+
+</details>
+
+<Solution>
+
+```python
+answer_2 = []
+for count in (41, 82, 165):
+    tfidf_n = TfidfVectorizer(sublinear_tf=True, ngram_range=(1, 2)).fit(train_text[:count])
+    model_n = LogisticRegression(C=10, max_iter=3000).fit(tfidf_n.transform(train_text[:count]), train_lesson[:count])
+    answer_2.append(round(float(model_n.score(tfidf_n.transform(test_text), test_lesson)), 3))
+```
+
+[0.327, 0.473, 0.691]: with 41 paragraphs the baseline scores 0.327, with 82 it scores 0.473 and with all 165 it scores 0.691, so a quarter of the paragraphs gives less than half of the full score (half of 0.691 is 0.346). The curve was still rising when the paragraphs ran out: more paragraphs would probably help, which one split of 55 held-out paragraphs cannot promise.
+
+</Solution>
+
+</Exercise>
+
+## Check yourself
+
+1. Without looking back: a colleague says that a topic model found that the lessons hold 8 topics, one for each lesson. Name a check that tests this and one result of unit 4 that shows what such a claim can miss.
+
+   <details>
+   <summary>answer</summary>
+
+   Count, for each topic, which lesson its paragraphs come from and how many come from the one lesson that leads it. In unit 4 only one topic was mostly one lesson, two lessons headed no topic, and two topics described how the lessons are written.
+
+   </details>
+
+<Exercise id="ml-engineer-classic-nlp-3">
+
+**Spot the flaw.** A colleague fits the vectorizer on all 220 paragraphs, before the split, and reports the held-out accuracy of a logistic regression with `C=1`. Change the code so that the vectorizer learns only from the training paragraphs, and put the held-out accuracy of the corrected version, rounded to 3 decimals, in `answer_3`. Expected: `answer_3` is a number between 0 and 1.
+
+```python
+colleague = TfidfVectorizer(sublinear_tf=True, ngram_range=(1, 2)).fit(texts)                  # colleague: fitted on all 220 paragraphs
+model_3 = LogisticRegression(C=1, max_iter=3000).fit(colleague.transform(train_text), train_lesson)
+answer_3 = round(float(model_3.score(colleague.transform(test_text), test_lesson)), 3)
+# change the code so that the vectorizer learns only from the training paragraphs
+```
+
+<details>
+<summary>Hint</summary>
+
+Which paragraphs did the vectorizer read when it learned the vocabulary and the counts behind the idf? The test paragraphs must be transformed by it, never read by it.
+
+</details>
+
+<details>
+<summary>Half-solution</summary>
+
+```python
+fixed = TfidfVectorizer(sublinear_tf=True, ngram_range=(1, 2)).fit(...)
+```
+
+</details>
+
+<Solution>
+
+```python
+fixed = TfidfVectorizer(sublinear_tf=True, ngram_range=(1, 2)).fit(train_text)
+model_3 = LogisticRegression(C=1, max_iter=3000).fit(fixed.transform(train_text), train_lesson)
+answer_3 = round(float(model_3.score(fixed.transform(test_text), test_lesson)), 3)
+```
+
+0.618. Fitted on the training paragraphs only, the baseline with `C=1` scores 0.618 on the held-out paragraphs; the colleague's vectorizer, which had also read the 55 test paragraphs, gives 0.582. Here the leak made the number lower, not higher: the direction depends on the data. What does not depend on it is the rule of lesson MLE1, that what a step learns, the vocabulary and the counts behind the idf here, it learns from the training rows only, because otherwise the held-out score no longer describes text the model has not seen.
+
+</Solution>
+
+</Exercise>
+
+**Can you do it?** *I can compute TF-IDF weights by hand and check them against scikit-learn, read the strongest terms and the errors of a linear text classifier, score a named-entity tagger against a list written before it ran, and say what a topic does and does not show.*
+Test: Exercise ml-engineer-classic-nlp-2, done from the notebook without opening the hints.
+
+The pattern to remember: **count the words, read the weights, score the tags against a list written first, and price the encoder beside the counts.** The next lesson, *Fine-tuning a small model* (MLE24), trains a language model on your own examples.
