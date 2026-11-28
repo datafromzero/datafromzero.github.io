@@ -24,7 +24,7 @@ sources:
     url: https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2
   - title: 'Hugging Face documentation: Tokenizers, summary of the algorithms (accessed 2026-11-25)'
     url: https://huggingface.co/docs/transformers/tokenizer_summary
-  - title: 'Vaswani et al., Attention Is All You Need (arXiv, full text, sections 3 and 3.2, accessed 2026-11-25)'
+  - title: 'Vaswani et al., Attention Is All You Need (arXiv, full text, sections 3, 3.2 and 3.2.1 with footnote 4, accessed 2026-11-28)'
     url: https://arxiv.org/pdf/1706.03762
   - title: 'scikit-learn documentation: Feature extraction, text, tf-idf (accessed 2026-11-25)'
     url: https://scikit-learn.org/stable/modules/feature_extraction.html
@@ -243,6 +243,42 @@ print(round(float(looks.sum()), 3), [(t, round(float(w), 3)) for t, w in sorted(
 </details>
 
 *Why:* The first line shows the tokens, `key` at place 6, then 6 layers and 12 heads (a head is one attention that runs in parallel with the others). The second line has 7 cosines, the input and then the output of each layer: 1.0 at the input, because it is the same token at the same place; it ends at 0.678 after layer 6, with one small rise at layer 4. The two `key`s started as one vector and ended as two, because each took something from its own sentence. The third line is the attention of `key` in the last layer, the mean of the 12 heads: the weights add up to 1.0, and the largest are `[CLS]`, the marker the tokenizer puts first (0.474), `primary` (0.155) and `key` itself (0.105). That is one run on one sentence, not a rule about attention.
+
+<details>
+<summary>Why it works (optional, for the curious)</summary>
+
+The "mix" of this unit is one line of algebra. Stack the token vectors into three tables, queries $$Q$$, keys $$K$$ and values $$V$$, each made from the vectors by its own learned linear map. Then
+
+$$
+\text{Attention}(Q, K, V) = \text{softmax}\!\left(\frac{Q K^{\top}}{\sqrt{d_k}}\right) V
+$$
+
+where $$d_k$$ is the number of numbers in a query. Row $$i$$ of $$QK^{\top}$$ holds the dot product of token $$i$$'s query with every token's key, a score for how well they fit. The softmax turns each row into positive weights that add up to 1, and the product with $$V$$ is the weighted mix of the value vectors (Vaswani et al. 2017, section 3.2.1). This model runs 12 such attentions side by side (the heads), each with $$d_k = 384 / 12 = 32$$; `looks` above is the mean of their 12 rows for `key`.
+
+Why divide by $$\sqrt{d_k}$$? If the numbers of a query and a key are independent, with mean 0 and variance 1, their dot product has mean 0 and variance $$d_k$$, so its spread is $$\sqrt{d_k}$$. Large scores push the softmax into regions where its slopes are extremely small, and the division brings the spread back to 1 (Vaswani et al. 2017, section 3.2.1 and its footnote 4).
+
+The cell below uses the real weights of `all-MiniLM-L6-v2`, not toy numbers: it builds the last layer's queries and keys from the vectors entering that layer, applies the formula, and compares the result with `output_attentions`. Its last two lines print the spread of the dot products of random 32-number queries and keys, then that spread divided by $$\sqrt{32}$$.
+
+```python
+layer = encoder.encoder.layer[-1].attention.self                 # the attention of the last layer
+h = result.hidden_states[-2][0]                                  # its input: the vectors after layer 5, first sentence (9 tokens)
+Q, K = [m(h).detach().numpy().reshape(9, 12, 32).transpose(1, 0, 2) for m in (layer.query, layer.key)]    # 12 heads, 32 numbers each
+s = Q @ K.transpose(0, 2, 1) / np.sqrt(32)                       # QK^T / sqrt(d_k), one 9 x 9 table for each head
+w = np.exp(s - s.max(-1, keepdims=True)); w /= w.sum(-1, keepdims=True)    # softmax of each row: the weights add up to 1
+mine = w.mean(0)[where]                                          # mean of the 12 heads, the row of `key`
+print([(t, round(float(v), 3)) for t, v in zip(tokens, mine)], np.abs(mine - looks.numpy()).max() < 1e-5)
+q, k = np.random.default_rng(SEED).standard_normal((2, 100000, 32))
+print(round(float((q * k).sum(1).std()), 2), round(float((q * k).sum(1).std() / np.sqrt(32)), 2))    # spread of q . k, then divided by sqrt(32)
+```
+
+```text
+[('[CLS]', 0.474), ('a', 0.037), ('table', 0.066), ('needs', 0.032), ('a', 0.041), ('primary', 0.155), ('key', 0.105), ('.', 0.044), ('[SEP]', 0.046)] True
+5.66 1.0
+```
+
+The first line is the whole row of `key`, one weight for each of the 9 tokens (they add up to 1); its largest three are the 0.474, 0.155 and 0.105 of the Reveal. The second shows the spread of $$q \cdot k$$ at $$\sqrt{32} = 5.66$$, and back at 1 after the division.
+
+</details>
 
 ### 4. A baseline first, then a pretrained encoder
 
