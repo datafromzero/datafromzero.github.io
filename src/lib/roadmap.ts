@@ -87,6 +87,7 @@ export function deepDiveLabel(stage: string): string | undefined {
 export const SPLITS: Record<string, readonly (readonly number[])[]> = {
 	python: [[220, 225]],
 	'data-analyst': [[80, 85]],
+	'ml-engineer': [[260, 265]],
 	'data-engineer': [
 		[60, 65],
 		[110, 115],
