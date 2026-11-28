@@ -5,9 +5,9 @@ Lookup: `node scripts/kb.mjs query <terms>` | `path <a> <b>` | `explain <id>`. I
 
 ## Summary
 
-- 1798 nodes, 2398 edges, 220 communities (704 isolated nodes).
+- 1798 nodes, 2399 edges, 216 communities (704 isolated nodes).
 - Nodes: agent 8, build plan 9, component 46, config 10, content 312, content-type 5, decision 69, dependency 26, design-section 15, doc 43, i18n 6, layout 1, module 34, npm-script 31, page 7, research-section 500, rule 11, script 209, skill 1, spec-section 25, starlight-component 6, style 9, symbol 401, template 2, token 12.
-- Edges: defines 401, imports 56, mentions 1222, overrides 6, references 33, runs 18, specified-by 4, uses 614, uses-token 39, validated-by 5.
+- Edges: defines 401, imports 56, mentions 1223, overrides 6, references 33, runs 18, specified-by 4, uses 614, uses-token 39, validated-by 5.
 
 ## God nodes (highest degree)
 
@@ -34,7 +34,7 @@ Lookup: `node scripts/kb.mjs query <terms>` | `path <a> <b>` | `explain <id>`. I
 Label propagation; each community is named by its top-degree node.
 
 - **C1 Solution** (214): src/components/content/Solution.astro; src/components/content/Exercise.astro; src/components/content/OpenInColab.astro; src/components/content/RunSQL.astro; src/components/content/Term.astro; src/content/docs/core/designing-a-star-schema.mdx
-- **C2 HANDOFF.md** (40): .claude/HANDOFF.md; agent:LESSON-STANDARD LESSON-STANDARD; D42 In-page SQL runner; D44 Stage cheatsheets; a math block i…; S7 Datasets; S5.1 Lesson (`src/content/docs/{stage}…
+- **C2 HANDOFF.md** (57): .claude/HANDOFF.md; agent:LESSON-STANDARD LESSON-STANDARD; D42 In-page SQL runner; S3.1 Route map; D44 Stage cheatsheets; a math block i…; S7 Datasets
 - **C3 career-route.ts** (24): src/lib/career-route.ts; src/lib/career-route.ts#AE_BACK; src/lib/career-route.ts#AE_DA; src/lib/career-route.ts#AE_DBT; src/lib/career-route.ts#AE_SETUP; src/lib/career-route.ts#AeRoute
 - **C4 progress.ts** (21): src/lib/progress.ts; src/lib/progress.ts#DONE_KEY; src/lib/progress.ts#LAST_KEY; src/lib/progress.ts#Last; src/lib/progress.ts#MAX_DONE; src/lib/progress.ts#MAX_RAW
 - **C5 README.md** (20): design/README.md; src/styles/tokens.css; S10 Design & motion; D9 Theme; D51 Math in lessons; src/styles/sql-runner.css
@@ -50,18 +50,18 @@ Label propagation; each community is named by its top-degree node.
 
 Edges that cross communities, lowest combined degree first (peripheral nodes bridging topics).
 
-- `ctype:career` -specified-by-> `S5.4` (C93 to C91, src/lib/content-schemas.ts:98)
-- `scripts/animations/concept-columnar-scan.mjs` -mentions-> `D4` (C110 to C2, scripts/animations/concept-columnar-scan.mjs:2)
+- `ctype:career` -specified-by-> `S5.4` (C88 to C86, src/lib/content-schemas.ts:98)
+- `scripts/animations/concept-columnar-scan.mjs` -mentions-> `D4` (C105 to C2, scripts/animations/concept-columnar-scan.mjs:2)
 - `research/curriculum/02-syllabus-inventory.md` -mentions-> `D3` (C6 to C49, research/curriculum/02-syllabus-inventory.md:319)
-- `scripts/animations/concept-join.mjs` -mentions-> `scripts/make-animation.mjs` (C138 to C24, scripts/animations/concept-join.mjs:1)
-- `src/scripts/run-sql.ts` -mentions-> `src/scripts/sql-block.ts` (C220 to C84, src/scripts/run-sql.ts:2)
-- `src/layouts/HomeLayout.astro` -mentions-> `src/components/starlight/ThemeProvider.astro` (C203 to C200, src/layouts/HomeLayout.astro:39)
-- `M8` -mentions-> `D24` (C88 to C6, CLAUDE.md:73)
-- `DG5:5a-bottom-taskbar-every-page-spec-d31-d35` -mentions-> `D37` (C37 to C61, design/README.md:181)
-- `R7` -mentions-> `src/scripts/run-sql.ts` (C29 to C220, CLAUDE.md:39)
-- `scripts/animations/concept-loss-bowl.mjs` -mentions-> `scripts/lib/project3d.mjs` (C146 to C32, scripts/animations/concept-loss-bowl.mjs:2)
-- `M6` -mentions-> `D27` (C65 to C60, CLAUDE.md:69)
-- `scripts/check-placeholders.mjs` -mentions-> `D18` (C193 to C2, scripts/check-placeholders.mjs:2)
+- `src/pages/excel/cheatsheet.astro` -mentions-> `src/data/cheatsheets/excel.ts` (C2 to C196, src/pages/excel/cheatsheet.astro:3)
+- `src/pages/python/cheatsheet.astro` -mentions-> `src/data/cheatsheets/python.ts` (C2 to C197, src/pages/python/cheatsheet.astro:3)
+- `scripts/animations/concept-join.mjs` -mentions-> `scripts/make-animation.mjs` (C133 to C24, scripts/animations/concept-join.mjs:1)
+- `src/scripts/run-sql.ts` -mentions-> `src/scripts/sql-block.ts` (C216 to C78, src/scripts/run-sql.ts:2)
+- `src/layouts/HomeLayout.astro` -mentions-> `src/components/starlight/ThemeProvider.astro` (C199 to C194, src/layouts/HomeLayout.astro:39)
+- `M8` -mentions-> `D24` (C83 to C6, CLAUDE.md:73)
+- `DG5:5a-bottom-taskbar-every-page-spec-d31-d35` -mentions-> `D37` (C37 to C60, design/README.md:181)
+- `M6` -mentions-> `D26` (C2 to C79, CLAUDE.md:69)
+- `R7` -mentions-> `src/scripts/run-sql.ts` (C29 to C216, CLAUDE.md:39)
 
 ## Decisions (SPEC §1)
 
