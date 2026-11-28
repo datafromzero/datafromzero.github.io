@@ -5,9 +5,9 @@ Lookup: `node scripts/kb.mjs query <terms>` | `path <a> <b>` | `explain <id>`. I
 
 ## Summary
 
-- 1797 nodes, 2406 edges, 218 communities (700 isolated nodes).
+- 1797 nodes, 2407 edges, 218 communities (700 isolated nodes).
 - Nodes: agent 8, build plan 9, component 46, config 10, content 312, content-type 5, decision 68, dependency 26, design-section 15, doc 43, i18n 6, layout 1, module 34, npm-script 31, page 7, research-section 500, rule 11, script 209, skill 1, spec-section 25, starlight-component 6, style 9, symbol 401, template 2, token 12.
-- Edges: defines 401, imports 56, mentions 1216, overrides 6, references 33, runs 18, specified-by 4, uses 628, uses-token 39, validated-by 5.
+- Edges: defines 401, imports 56, mentions 1216, overrides 6, references 33, runs 18, specified-by 4, uses 629, uses-token 39, validated-by 5.
 
 ## God nodes (highest degree)
 
@@ -19,7 +19,7 @@ Lookup: `node scripts/kb.mjs query <terms>` | `path <a> <b>` | `explain <id>`. I
 | 4 | `src/components/content/OpenInColab.astro` | component | 82 | src/components/content/OpenInColab.astro:1 |
 | 5 | `.claude/HANDOFF.md` | doc | 75 | .claude/HANDOFF.md:1 |
 | 6 | `src/components/content/RunSQL.astro` | component | 73 | src/components/content/RunSQL.astro:1 |
-| 7 | `src/components/content/Term.astro` | component | 61 | src/components/content/Term.astro:1 |
+| 7 | `src/components/content/Term.astro` | component | 62 | src/components/content/Term.astro:1 |
 | 8 | `astro.config.mjs` | config | 50 | astro.config.mjs:1 |
 | 9 | `agent:LESSON-STANDARD` | agent | 45 | .claude/agents/LESSON-STANDARD.md:1 |
 | 10 | `.claude/MISTAKES.md` | doc | 42 | .claude/MISTAKES.md:1 |

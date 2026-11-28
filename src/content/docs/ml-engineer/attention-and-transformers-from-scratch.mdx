@@ -207,6 +207,7 @@ with torch.no_grad():
     y_lib, w_lib = library(x, x, x, need_weights=True, average_attn_weights=False)
 print(tuple(y.shape), tuple(w.shape))
 print(torch.allclose(y, y_lib, atol=1e-6), torch.allclose(w, w_lib, atol=1e-6))
+print(f"{float((y - y_lib).abs().max()):.0e}", f"{float((w - w_lib).abs().max()):.0e}")                # the largest differences
 print(sum(p.numel() for p in mine.parameters()), sum(p.numel() for p in library.parameters()))
 print([(name, tuple(p.shape)) for name, p in library.named_parameters()])
 wrong = MultiHead(D, H, scale=math.sqrt(D))                       # break it on purpose: divide by the square root of 8, not of 4
@@ -225,6 +226,7 @@ print(w[0, 0, 0].detach().numpy().round(3), w[0, 1, 0].detach().numpy().round(3)
 ```text
 (2, 5, 8) (2, 2, 5, 5)
 True True
+0e+00 0e+00
 288 288
 [('in_proj_weight', (24, 8)), ('in_proj_bias', (24,)), ('out_proj.weight', (8, 8)), ('out_proj.bias', (8,))]
 False
@@ -233,7 +235,7 @@ False
 
 </details>
 
-*Why:* The first line is the shape of our output, 2 tickets of 5 tokens of 8 numbers, and of our weights, a 5 by 5 table for each of the 2 heads of each ticket. The second says both agree to 1e-6, not to the last bit, because the two compute in a different order. Each holds 288 numbers: four layers of 8 x 8 weights and 8 biases. The library keeps the three input matrices stacked in one tensor of 24 rows, `in_proj_weight`, which is why the code concatenates ours. The `False` is the broken layer, divided by the square root of 8 instead of 4: close, and caught, so the check can fail. The last two lines are the first token's weights in head 0 and head 1, 0.232, 0.194, 0.241, 0.183, 0.150 and 0.292, 0.178, 0.307, 0.127, 0.096. Nothing has trained the heads, so they differ only because their numbers began at random; training is what makes heads look at different things.
+*Why:* The first line is the shape of our output, 2 tickets of 5 tokens of 8 numbers, and of our weights, a 5 by 5 table for each of the 2 heads of each ticket. The second says both agree within 1e-6 (`allclose` also allows a relative tolerance of 1e-5 by default). The third gives the largest difference of the outputs and of the weights, here 0 for both; another machine or library version may leave a difference in the last digits, because the two compute in a different order. Each holds 288 numbers: four layers of 8 x 8 weights and 8 biases. The library keeps the three input matrices stacked in one tensor of 24 rows, `in_proj_weight`, which is why the code concatenates ours. The `False` is the broken layer, divided by the square root of 8 instead of 4: close, and caught, so the check can fail. The last two lines are the first token's weights in head 0 and head 1, 0.232, 0.194, 0.241, 0.183, 0.150 and 0.292, 0.178, 0.307, 0.127, 0.096. Nothing has trained the heads, so they differ only because their numbers began at random; training is what makes heads look at different things.
 
 ### 3. Position and the mask
 
@@ -302,7 +304,7 @@ with torch.no_grad():
     y_lib_m, _ = library(x, x, x, attn_mask=~allowed, need_weights=False)       # the library's mask: True means "may not look"
 print(w_m[0, 0, 2].numpy().round(3))
 print(torch.allclose(y_m[:, :-1], y_m2[:, :-1]), torch.allclose(y_o[:, :-1], y_o2[:, :-1]))
-print(torch.allclose(y_m, y_lib_m, atol=1e-6))
+print(torch.allclose(y_m, y_lib_m, atol=1e-6), f"{float((y_m - y_lib_m).abs().max()):.0e}")
 ```
 
 **Predict:** What does the third token give to the fourth and fifth, and do the earlier outputs change with the mask, and without?
@@ -313,12 +315,12 @@ print(torch.allclose(y_m, y_lib_m, atol=1e-6))
 ```text
 [0.244 0.208 0.548 0.    0.   ]
 True False
-True
+True 6e-08
 ```
 
 </details>
 
-*Why:* The first line is the third token's weights over the five: 0.244, 0.208 and 0.548 for tokens one to three, and exactly 0 for the fourth and fifth, because a score of minus infinity becomes a weight of 0 after the softmax. The second line is two answers about the earlier four outputs after the last token changed: with the mask they are unchanged (`True`), because no earlier token can look at the last one; without it they change (`False`). The third line says our masked layer equals the library's. Its boolean `attn_mask` has a True where a pair is *not* allowed to attend, the opposite of our `allowed`, so the code passes `~allowed`.
+*Why:* The first line is the third token's weights over the five: 0.244, 0.208 and 0.548 for tokens one to three, and exactly 0 for the fourth and fifth, because a score of minus infinity becomes a weight of 0 after the softmax. The second line is two answers about the earlier four outputs after the last token changed: with the mask they are unchanged (`True`), because no earlier token can look at the last one; without it they change (`False`). The third line says our masked layer equals the library's within 1e-6, and that its largest difference is 6e-8. Its boolean `attn_mask` has a True where a pair is *not* allowed to attend, the opposite of our `allowed`, so the code passes `~allowed`.
 
 ### 4. One transformer block, trained
 
@@ -418,13 +420,13 @@ no positions 0.38 1.283 [0.38, 0.37, 0.38, 0.39, 0.38, 0.38]
 
 </details>
 
-*Why:* The first line is the best accuracy any order-blind rule can reach on these tickets: 0.384. The model with positions gets every one of the 2,000 x 6 answers right (accuracy 1.0, a last loss that rounds to 0.0). The model without positions gets 0.38, at every place alike (0.37 to 0.39), and its last loss is 1.283: it learned the best order-blind rule and no more. The one difference is the position vectors. The ticket is (6, 6, 0, 4, 0, 2); the next line gives, for each head, the place looked at most from places 0 to 5: 5, 4, 3, 2, 1, 0 in both heads. Each place looks at its mirror, as the task needs: attention learned a lookup by position. Place 0 puts 0.64 of its mean weight on place 5 and 0.34 on place 4. This is one ticket and one trained model; another seed or PyTorch can move a last digit.
+*Why:* The first line is the best accuracy any order-blind rule can reach on these tickets: 0.384. The model with positions gets an accuracy that rounds to 1.0 (nearly all of the 2,000 x 6 answers right; a last loss that rounds to 0.0). The model without positions gets 0.38, at every place alike (0.37 to 0.39), and its last loss is 1.283: it learned the best order-blind rule and no more. The one difference is the position vectors. The ticket is (6, 6, 0, 4, 0, 2); the next line gives, for each head, the place looked at most from places 0 to 5: 5, 4, 3, 2, 1, 0 in both heads. Each place looks at its mirror, as the task needs: attention learned a lookup by position. Place 0 puts 0.64 of its mean weight on place 5 and 0.34 on place 4. This is one ticket and one trained model; another seed or PyTorch can move a last digit.
 
 <Aside type="tip" title="Remember">
 
 - Attention is `softmax(Q K^T / sqrt(d_k)) V`: scores, weights that add up to 1, a weighted mix of values.
 - The division by the square root of `d_k` keeps the size of the scores about 1 however long the vectors are.
-- Heads are the same attention on slices. A layer you build earns trust when it equals the library's to 1e-6, and a check must be able to fail.
+- Heads are the same attention on slices. A layer you build earns trust when it agrees with the library's within 1e-6, and a check must be able to fail.
 - Attention ignores order until position vectors are added; a causal mask sets forbidden scores to minus infinity before the softmax.
 - A block is attention and a feed-forward network, each as `LayerNorm(x + Sublayer(x))`.
 
@@ -522,7 +524,7 @@ out2, weights2, _ = attention(Q2, K2, V2, allowed)
 answer_2 = [round(float(v), 3) for v in weights2[-1]]
 ```
 
-The answer is `[0.0, 0.025, 0.87, 0.104]`: the last token puts 0.87 on the third token and nothing on the padding token, and the row still adds up to 1. The mask goes in before the softmax, so the padding token takes no share of it. Without the mask the padding token would get 0.006 and the others a little less.
+The answer is `[0.0, 0.025, 0.87, 0.104]`: the last token puts 0.87 on the third token and nothing on the padding token, and the row still adds up to 1. The mask goes in before the softmax, so the padding token takes no share of it. Without the mask the weights are `[0.006, 0.025, 0.865, 0.104]`: only the third one moves, from 0.87 to 0.865, because the padding token takes 0.006 of the total.
 
 </Solution>
 
