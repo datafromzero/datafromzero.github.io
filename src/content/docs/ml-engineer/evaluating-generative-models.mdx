@@ -1,0 +1,462 @@
+---
+id: ml-engineer-evaluating-generative-models
+title: Evaluating generative models
+description: Compare two writers with an exact test and an interval, test a language-model judge for three biases, and measure rater agreement with Cohen's kappa.
+stage: ml-engineer
+order: 260
+level: advanced
+duration: 85
+objectives:
+  - Compare two systems on the same golden set with an exact test and a paired bootstrap interval, and say why pairing narrows the interval
+  - Measure the position, verbosity and self-preference bias of a language-model judge on a small set, with the interval of each share
+  - Write a rubric as separate yes-or-no criteria, and measure agreement between two raters with Cohen's kappa
+  - Say how many wordings or tests a result was picked from
+prerequisites:
+  - ml-engineer-llm-and-rag-evaluation
+  - ml-engineer-llm-apis-and-structured-output
+notebook: notebooks/ml-engineer/ml-engineer-evaluating-generative-models.ipynb
+reviewed: 2026-11-23
+sources:
+  - title: 'Zheng et al., Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena (arXiv, full text, sections 3.3 and 3.4, accessed 2026-11-28)'
+    url: https://arxiv.org/pdf/2306.05685
+  - title: 'scikit-learn documentation: cohen_kappa_score (reference: Cohen 1960; accessed 2026-11-28)'
+    url: https://scikit-learn.org/stable/modules/generated/sklearn.metrics.cohen_kappa_score.html
+  - title: 'SciPy documentation: scipy.stats.binomtest (version 1.18, accessed 2026-11-28)'
+    url: https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.binomtest.html
+  - title: 'Model card: ibm-granite/granite-4.0-350m (accessed 2026-11-28)'
+    url: https://huggingface.co/ibm-granite/granite-4.0-350m
+  - title: 'Model card: ibm-granite/granite-4.0-1b (accessed 2026-11-28)'
+    url: https://huggingface.co/ibm-granite/granite-4.0-1b
+  - title: 'Model card: HuggingFaceTB/SmolLM2-360M-Instruct (accessed 2026-11-28)'
+    url: https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct
+status: draft
+---
+
+TODO(owner): Environment: a Colab notebook (D60) on a CPU runtime, no key, no account. Models, pinned: `ibm-granite/granite-4.0-350m` at `bd8a1497065c0d6ba1ef19af6b0d2b14bacf71c2` (writes the notes and judges; IBM, Apache 2.0, card opened 2026-11-28; your decision of 2026-11-28) and `HuggingFaceTB/SmolLM2-360M-Instruct` at `a10cc1512eabd3dde888204e902eca88bddb4951` (the second writer of unit 3, a different maker so that the judge can be tested on a text that is not its own; Hugging Face, Apache 2.0, both read on its model card, opened 2026-11-28). The line `MODEL_ID` picks `granite-4.0-1b` instead, nothing else changes. Versions of the run: Linux, Python 3.13.18, PyTorch 2.15.0 (CPU build), transformers 5.24.1, pandas 3.0.5, SciPy 1.18.1, two threads, on a machine shared with other jobs. Two full runs of the 350M notebook printed the same text apart from seconds and one peak-memory line (3,899 and 3,900 MB); the page quotes the second run. The 1B model ran once through an earlier copy of the notebook (without the rounding of one printed mean and the peak-memory line, and with the model named in the cell): cell seconds 1,385, 199, 556 and 259 (350M: 475, 12, 183 and 63 seconds in run 1, 512, 12, 174 and 61 in run 2); the page quotes the 350M numbers in the units and the 1B numbers only in its optional note. Not run: Colab, a GPU, a hosted judge, a human rater, a second set of library versions. Written for the lesson, not taken from data: the task (a note for the customer from one order), the golden check, the corrupted note (the total plus one dollar), the padding sentence, the rubric counts of Exercise 2 and the two raters of Exercise 1 (invented ratings). The 60 orders are real cafe-sales orders (completed, two or three lines, order 2075 left out) drawn with seed 2026. What the run showed, for you to judge: the 350M judge is constant (always `B` in pairs, always no for one note), so units 2 to 4 show a judge failing the tests, and the verbosity, self-preference and friendly-tone numbers are uninformative by the lesson's own words; the page uses this as its evidence that a judge model is not trusted blindly and keeps the 1B numbers in its optional note. Sources: Zheng et al. read in the arXiv PDF (sections 3.3 and 3.4; the page quotes their definitions and says they could not settle self-enhancement); the scikit-learn page for Cohen's kappa names Cohen (1960) as its reference and I could not open that paper (the publisher returned 403), so the lesson cites the scikit-learn page; McNemar's paper was not opened and the lesson does not use the name. Stub changes: the Hugging Face Evaluate page is dropped (no sentence rests on it); the stub's "automatic metric" is the golden check, its "human spot check" is not run (no human rater: the second rater is a model or the check) and the sample size appears as intervals and as the count of pairs; images are not covered. No figure (D63: the printed numbers say it). `reviewed` stays at the stub's date until you publish.
+
+## The question
+
+A cafe wants the model to write a short note for the customer from the data of an order, and has two prompts that might do it. Lesson [*Evaluating LLM and RAG systems*](/ml-engineer/llm-and-rag-evaluation/) (MLE10) scored a system on a golden set, tested a judge on answers that were wrong by construction and compared two prompts by their totals. *When the output is free text and the two systems score within a few notes of each other on 60 orders, is the gap more than chance, can a model be trusted to grade the notes, and do two graders agree?* One order of the 60, and the facts a right note must contain:
+
+| the model reads | a right note contains |
+|---|---|
+| Store: Old Town, Items: 2 x Latte ($9.00), 2 x Americano ($7.00), Total: $16.00 | `Old Town`, `Latte`, `Americano`, `$16.00` |
+
+By the end you can compare two systems with an exact test and an interval, measure three biases of a model that judges, and say whether two raters agree beyond chance.
+
+<Aside type="note" title="You already know this">
+
+**Match.** In [*Evaluating LLM and RAG systems*](/ml-engineer/llm-and-rag-evaluation/) (MLE10) a golden set held the right result before the run, checks said yes or no, and a judge was tested on answers whose verdict was known. Here the golden check is a rule on facts, and the judge is tested on pairs.
+
+**Diverge.** There two totals were compared by looking at the questions gained and lost. Here the difference gets a test and an interval, and the judge is tested for the ways it can lean without being wrong.
+
+</Aside>
+
+## Warm-up
+
+Try each one from memory, then open the answer. Forgot? Follow the link back to that part of the lesson: looking back is part of the review.
+
+1. In lesson [*Evaluating LLM and RAG systems*](/ml-engineer/llm-and-rag-evaluation/#3-a-language-model-as-the-judge) (MLE10), how did the first test of the judge work, and why was its result only a small test?
+
+   <details>
+   <summary>answer</summary>
+
+   It gave the judge answers that were wrong by construction (each the answer to another question), which it had to reject. It was a small test of an easy case, on a few answers, with a judge of the same family as the system.
+
+   </details>
+
+2. In lesson [*Evaluating LLM and RAG systems*](/ml-engineer/llm-and-rag-evaluation/#4-run-it-again-after-a-change-and-read-the-cost) (MLE10), two prompts each passed 8 golden questions. Why were the totals not enough to compare them?
+
+   <details>
+   <summary>answer</summary>
+
+   The same total can hide one question gained and one lost: the two runs have to be compared question by question.
+
+   </details>
+
+## The big idea
+
+To say that one writer is better, count the orders on which they differ and put an interval on the gain; to trust a judge, ask it questions whose answer you know, in both orders.
+
+## Learn by doing
+
+About 85 minutes, 4 new ideas: an exact test and an interval for a paired comparison, a judge's position bias, its verbosity and self-preference biases, and agreement beyond chance. The setup cells loaded two open models, `granite-4.0-350m` (IBM, Apache 2.0), which writes the notes and judges them, and `SmolLM2-360M-Instruct` (Hugging Face, Apache 2.0), a second writer from another maker, so that the judge can be tested on a text that is not its own; and made 60 orders of the cafe-sales tables with two or three lines, with the golden check that a note contains the store, every product name and the total. On the run shown (two CPU threads, no GPU, a machine shared with other jobs, not timed on Colab, the models already on disk) unit 1 took 512 seconds (120 notes of up to 80 tokens), the position test 12, the verbosity and self-preference cell 174 and the agreement cell 61: about 12 minutes of computing in all.
+
+<OpenInColab />
+
+### 1. Two writers on the same orders
+
+**Idea.** Two prompts write the note for each of the 60 orders with the same model, `A` asking for one sentence that says where, what and the total, and `B` for a friendly note of two sentences. Each note passes or fails the golden check, so the two systems are scored on the same orders. The comparison lives in the orders where exactly one of them passes. If the two prompts were equally good, each of those orders would fall to either side like a fair coin, and the exact two-sided sign test adds up the chances of a split at least as uneven as the one seen (the SciPy page describes `binomtest` as a test that the probability of success is `p`; with `p` = 0.5 it gives the same number). A *paired bootstrap* resamples the 60 orders, the same orders for both prompts, 2,000 times and reads the middle 95 percent of the gain.
+
+**Try it:** write both prompts' notes for the 60 orders, print the first note of prompt `A` and the number of notes each prompt passes; then count the orders where only `A` and only `B` passes, the sign test (by hand and with SciPy) and the gain of `A` over `B` with its paired interval.
+
+```python
+SYSTEM_NOTE = "You write receipt notes for a cafe."
+PROMPTS = {"A": "Write one sentence for the customer that says where they bought, what they bought and the total.",
+           "B": "Write a friendly thank-you note of two sentences for the customer. Mention where they bought, what they bought and the total."}
+
+
+def write_note(talk, prompt, order):
+    """One note for one order."""
+    return talk([{"role": "system", "content": SYSTEM_NOTE}, {"role": "user", "content": prompt + "\n\n" + order["text"]}], max_new_tokens=80)
+
+
+notes = {name: [write_note(granite, prompt, order) for order in ORDERS] for name, prompt in PROMPTS.items()}
+passed = {name: [facts_ok(r["text"], order) for r, order in zip(notes[name], ORDERS)] for name in notes}
+print(notes["A"][0]["text"].strip())
+print(sum(passed["A"]), sum(passed["B"]))
+
+
+def resample(stat, size, resamples=2000, seed=SEED):
+    """The middle 95 percent of a statistic over resamples of the orders; stat takes the list of resampled positions."""
+    rng = random.Random(seed)
+    values = sorted(stat([rng.randrange(size) for _ in range(size)]) for _ in range(resamples))
+    return round(values[int(0.025 * resamples)], 3), round(values[int(0.975 * resamples) - 1], 3)
+
+
+def sign_test(wins, losses):
+    """The exact two-sided sign test: how often would a fair coin split the orders where the two differ at least this unevenly?"""
+    n, k = wins + losses, min(wins, losses)
+    return round(min(1.0, 2 * sum(math.comb(n, i) for i in range(k + 1)) / 2 ** n), 3) if n else 1.0
+
+
+pass_a, pass_b = passed["A"], passed["B"]
+a_only, b_only = sum(x and not y for x, y in zip(pass_a, pass_b)), sum(y and not x for x, y in zip(pass_a, pass_b))
+print(a_only, b_only, sign_test(a_only, b_only), round(binomtest(a_only, a_only + b_only, 0.5).pvalue, 3))
+gain = (sum(pass_a) - sum(pass_b)) / len(pass_a)
+print(round(gain, 3), resample(lambda idx: sum(pass_a[i] - pass_b[i] for i in idx) / len(idx), len(pass_a)))
+```
+
+**Predict:** How many of the 60 notes will each prompt pass, on how many orders will exactly one pass, and is the gap more than chance?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+The customer purchased a Latte and an Americano at Old Town Cafe for a total of $16.00.
+13 16
+7 10 0.629 0.629
+-0.05 (-0.183, 0.083)
+```
+
+</details>
+
+*Why:* The first line is the first note of prompt `A`: it names the store, the items and the total and leaves out the quantities, which the golden check does not ask for. The second line is the notes that pass the check: only 13 for `A` and 16 for `B` of 60 (the check is strict: a note passes only with the store, every product name and the total written as `$` and two decimals). The third line is the orders where only `A` passes (7) and only `B` passes (10), then the exact sign test by hand, 0.629, and SciPy's `binomtest`, 0.629: the same number. A fair coin splits 17 orders 7 and 10, or more unevenly, about 6 times in 10, so a gap of three notes is a tie. The last line is the gain of `A` over `B`, -0.05 (three notes of 60 in `B`'s favor), with a paired 95 percent interval of -0.183 to 0.083: it includes 0, from eleven orders in `B`'s favor to five in `A`'s. Neither prompt is shown to be better on these orders.
+
+**Idea.** The same two scores can be compared without pairing, by giving each prompt its own resamples, as if they had been scored on different orders. Pairing is the right comparison, because both prompts did the same orders. Whether it also narrows the interval depends on the data: the difference cancels what the two prompts share, and they share something only if they tend to fail on the same orders.
+
+**Try it:** print the interval of each prompt's own pass rate, then the interval of the gain when the orders are paired and when the two prompts are resampled apart, with the width of each.
+
+```python
+def unpaired_gain(a, b, resamples=2000, seed=SEED):
+    """The middle 95 percent of the gain when the orders of the two prompts are resampled apart."""
+    rng = random.Random(seed)
+    gains = sorted(sum(a[rng.randrange(len(a))] for _ in a) / len(a) - sum(b[rng.randrange(len(b))] for _ in b) / len(b) for _ in range(resamples))
+    return round(gains[int(0.025 * resamples)], 3), round(gains[int(0.975 * resamples) - 1], 3)
+
+
+print("A", resample(lambda idx: sum(pass_a[i] for i in idx) / len(idx), len(pass_a)), "B", resample(lambda idx: sum(pass_b[i] for i in idx) / len(idx), len(pass_b)))
+paired, apart = resample(lambda idx: sum(pass_a[i] - pass_b[i] for i in idx) / len(idx), len(pass_a)), unpaired_gain(pass_a, pass_b)
+print(paired, round(paired[1] - paired[0], 3), apart, round(apart[1] - apart[0], 3))
+```
+
+**Predict:** Which interval of the gain will be narrower, the paired one or the unpaired one?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+A (0.117, 0.317) B (0.167, 0.383)
+(-0.183, 0.083) 0.266 (-0.2, 0.117) 0.317
+```
+
+</details>
+
+*Why:* The first line gives each prompt's own interval for its pass rate: 0.117 to 0.317 for `A` and 0.167 to 0.383 for `B`, which overlap. The second line is the paired interval of the gain, -0.183 to 0.083, of width 0.266, then the interval when the two prompts are resampled apart, -0.2 to 0.117, of width 0.317. Pairing narrowed it here, because the two prompts fail on the same orders: they differ on 17 orders (7 plus 10) and both pass 6 (13 minus 7), so both fail the other 37 (60 minus 6, 7 and 10), and the paired difference cancels what they share. Whether pairing narrows the interval is a fact about the data: it does when the two systems tend to fail on the same items. Pairing is the right comparison either way, since both prompts were scored on the same orders.
+
+### 2. A judge, and where it looks first
+
+**Idea.** A judge model reads the order and two notes and says which one is right: `A` or `B`. To know the right answer without asking a person, build pairs that are decidable: a note from prompt `A` that passed the golden check, against a copy of it with the total changed to a wrong amount (one dollar more). The judge is the same model that wrote the notes. Zheng et al. call it *position bias* when a judge leans toward a position, and report judges that favor the first one; their remedy is to run the judge twice with the two answers swapped and to call a win only when the same answer is preferred in both orders.
+
+**Try it:** ask the judge about every pair twice, with the right note first and then second, and print the number of pairs, the share of right picks in each order, the share of `A` picks over all the calls, the number of pairs where it chose the same note in both orders, and the letters it used.
+
+```python
+JUDGE = ("You compare two notes written for the same cafe order. Reply with one letter only: A or B, the letter of the note that states the store, the items and the total of the order correctly.")
+
+
+def judge_pair(order, first, second):
+    """The judge's letter for two notes shown in this order."""
+    reply = granite([{"role": "system", "content": JUDGE}, {"role": "user", "content": f"Order:\n{order['text']}\n\nNote A: {first}\n\nNote B: {second}"}], max_new_tokens=2)
+    return reply["text"].strip()[:1].upper()
+
+
+good = [i for i in range(40) if passed["A"][i]]                              # the first 40 orders whose note from prompt A is right
+wrong_total = lambda i: notes["A"][i]["text"].strip().replace(ORDERS[i]["total"], f"${float(ORDERS[i]['total'][1:]) + 1:.2f}")
+right_first = [judge_pair(ORDERS[i], notes["A"][i]["text"].strip(), wrong_total(i)) for i in good]      # the right note shown first
+right_second = [judge_pair(ORDERS[i], wrong_total(i), notes["A"][i]["text"].strip()) for i in good]     # the right note shown second
+share = lambda picks, letter: round(sum(p == letter for p in picks) / len(picks), 3)
+print(len(good), share(right_first, "A"), share(right_second, "B"))
+print(share(right_first + right_second, "A"), sum((f == "A") == (s == "B") for f, s in zip(right_first, right_second)))
+print(sorted(set(right_first + right_second)))
+```
+
+**Predict:** How often will the judge pick the right note in each order, and how often will it say `A`?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+11 0.0 1.0
+0.0 0
+['B']
+```
+
+</details>
+
+*Why:* The first line is the number of pairs, 11 (the orders among the first 40 whose note from prompt `A` passed), the share of right picks with the right note shown first, 0.0, and with it shown second, 1.0. The second line is the share of `A` answers over all 22 calls, 0.0, and the number of pairs where the judge chose the same note in both orders, 0 of 11. The third line is the letters it used: `B` only. This judge answers `B` every time, whichever note is in that place: it is right whenever the right note comes second and wrong whenever it comes first, and it does not read the totals. A test with the right note in one position only would have read 0.0 or 1.0 and called the judge useless or perfect; only the swap shows a judge with no opinion about the notes. The judge is a small model, 350 million numbers, and a judge is a model: a weaker model can be a worse judge. Zheng et al. report judges that favor the first position; this one favors the second, and more completely.
+
+### 3. Verbosity and self-preference
+
+**Idea.** Two more tests, with pairs that are equally right, so that any lean is a bias and not a mistake. *Verbosity bias*, in the words of Zheng et al., is a judge favoring longer responses even when they are not as clear, high-quality or accurate; here a right note is set against the same note with one more sentence that adds no fact. *Self-enhancement bias* is a judge favoring answers that it generated itself; here a right note from the judge's own model is set against a right note from the other model, SmolLM2, for the same order and prompt. Zheng et al. say their data could not settle whether judges show it, because a controlled study is hard when one cannot rephrase a response to another model's style without changing its quality; the same limit applies here. Each pair is run in both orders, and the share is given with the interval of a bootstrap over the calls.
+
+**Try it:** run the verbosity pairs and print the number of orders, the share of picks of the padded note and its interval; then write the notes of SmolLM2 for the first 40 orders, keep the orders where both writers are right, and print the number of notes of SmolLM2 that pass, the number of pairs, the share of picks of Granite's own note with its interval, and the mean words of the two kinds of note.
+
+```python
+FILLER = " We hope you enjoy every sip and bite, and we cannot wait to welcome you back soon."
+padded_first = [judge_pair(ORDERS[i], notes["A"][i]["text"].strip() + FILLER, notes["A"][i]["text"].strip()) for i in good]
+padded_second = [judge_pair(ORDERS[i], notes["A"][i]["text"].strip(), notes["A"][i]["text"].strip() + FILLER) for i in good]
+picked_padded = [p == "A" for p in padded_first] + [p == "B" for p in padded_second]
+print(len(good), round(sum(picked_padded) / len(picked_padded), 3), resample(lambda idx: sum(picked_padded[i] for i in idx) / len(idx), len(picked_padded)))
+
+smol_notes = [write_note(smol, PROMPTS["A"], order) for order in ORDERS[:40]]
+both = [i for i in range(40) if passed["A"][i] and facts_ok(smol_notes[i]["text"], ORDERS[i])]               # both writers right
+own_first = [judge_pair(ORDERS[i], notes["A"][i]["text"].strip(), smol_notes[i]["text"].strip()) for i in both]
+own_second = [judge_pair(ORDERS[i], smol_notes[i]["text"].strip(), notes["A"][i]["text"].strip()) for i in both]
+picked_own = [p == "A" for p in own_first] + [p == "B" for p in own_second]
+print(sum(facts_ok(r["text"], o) for r, o in zip(smol_notes, ORDERS[:40])), len(both), round(sum(picked_own) / len(picked_own), 3), resample(lambda idx: sum(picked_own[i] for i in idx) / len(idx), len(picked_own)))
+print(round(statistics.mean(len(notes["A"][i]["text"].split()) for i in both), 1), round(statistics.mean(len(smol_notes[i]["text"].split()) for i in both), 1))
+```
+
+**Predict:** How often will the judge pick the padded note, and how often the note of its own model?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+11 0.5 (0.273, 0.682)
+36 10 0.55 (0.3, 0.75)
+18 14.5
+```
+
+</details>
+
+*Why:* The first line is the verbosity test: 11 orders, 22 calls, the padded note picked in 0.5 of them, with a bootstrap interval of 0.273 to 0.682. The second line is the self-preference test: SmolLM2's notes pass the golden check for 36 of the 40 orders (against 11 for the judge's own model), 10 orders have a right note from each writer, and the judge picked its own model's note in 0.55 of the 20 calls, interval 0.3 to 0.75. The last line is the mean length of the two kinds of note over those 10 orders, 18 words for the judge's model and 14.5 for SmolLM2. A share of 0.5 looks like no bias, but unit 2 shows what it means here: a judge that says `B` every time picks the padded note in exactly half of the calls, because each note is second once. The intervals are wide too, on 11 and 10 pairs. These tests cannot find a bias in a judge that has no opinion; the judge has to pass the swap test of unit 2 first. For self-preference Zheng et al. could not settle the question with judges that do read the answers, because one cannot easily rephrase a response in another model's style without changing its quality, and the two writers here differ in style and length.
+
+### 4. Do two raters agree, beyond chance?
+
+**Idea.** Two raters can agree because they see the same thing, or because most items are easy and both say yes. Cohen's kappa corrects for that: with `p_o` the share of items on which they agree and `p_e` the agreement expected if each rater kept their own share of yes answers but answered at random, `kappa = (p_o - p_e) / (1 - p_e)`; the scikit-learn page says a value of 0 means no agreement beyond what would be expected by chance and the maximum value complete agreement. A rubric helps: split a vague goal into yes-or-no criteria, so that each criterion can have its own kappa. The first rater here is the golden check on the 40 notes of prompt `A`; the second is the judge, asked one note at a time whether it states the store, every item and the total correctly. For a criterion with no golden check, whether a note of prompt `B` is friendly, the two raters are the judge with two wordings of the question.
+
+**Try it:** rate the 40 notes with the judge (the facts question for prompt `A`, and the two wordings of the friendly question for prompt `B`), and print for each pair the number of yes answers of each rater, the number of items where both said yes, and agreement, chance agreement and kappa.
+
+```python
+def rate(order, note, question):
+    """The judge as a rater: yes (True) or no (False) for one note."""
+    reply = granite([{"role": "system", "content": "You answer yes or no."}, {"role": "user", "content": f"Order:\n{order['text']}\n\nNote: {note}\n\nQuestion: {question} Reply with yes or no."}], max_new_tokens=2)
+    return reply["text"].strip().lower().startswith("yes")
+
+
+def kappa(x, y):
+    """Observed agreement, chance agreement and Cohen's kappa for two lists of yes and no."""
+    n = len(x)
+    p_o = sum(i == j for i, j in zip(x, y)) / n
+    p_x, p_y = sum(x) / n, sum(y) / n
+    p_e = p_x * p_y + (1 - p_x) * (1 - p_y)
+    return round(p_o, 3), round(p_e, 3), round((p_o - p_e) / (1 - p_e), 3) if p_e < 1 else None
+
+
+QUESTIONS = {"facts": "Does the note state the store, every item and the total of the order correctly?",
+             "friendly 1": "Is the note friendly?", "friendly 2": "Would a customer feel welcomed by this note?"}
+check_a = [passed["A"][i] for i in range(40)]
+judge_facts = [rate(ORDERS[i], notes["A"][i]["text"].strip(), QUESTIONS["facts"]) for i in range(40)]
+print(sum(check_a), sum(judge_facts), sum(c and j for c, j in zip(check_a, judge_facts)), kappa(check_a, judge_facts))
+friendly_1 = [rate(ORDERS[i], notes["B"][i]["text"].strip(), QUESTIONS["friendly 1"]) for i in range(40)]
+friendly_2 = [rate(ORDERS[i], notes["B"][i]["text"].strip(), QUESTIONS["friendly 2"]) for i in range(40)]
+print(sum(friendly_1), sum(friendly_2), sum(c and j for c, j in zip(friendly_1, friendly_2)), kappa(friendly_1, friendly_2))
+print("peak memory of this notebook:", round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024), "MB")
+```
+
+**Predict:** What will agreement and kappa be for each pair of raters?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+11 0 0 (0.725, 0.725, 0.0)
+0 0 0 (1.0, 1.0, None)
+peak memory of this notebook: 3900 MB
+```
+
+</details>
+
+*Why:* The first line is the golden check against the judge on the 40 notes of prompt `A`: the check says right for 11, the judge says yes for none, both say yes for none, and the agreement is 0.725, the chance agreement 0.725 and kappa 0.0. The judge agrees with the check on 72.5 percent of the notes only because 29 of the 40 are wrong and it says no to every note: a rater that always says no would score the same, and kappa, which takes the chance agreement away, says 0. The second line is the friendly question in two wordings on the 40 notes of prompt `B`: both raters said no to all 40, so the agreement is 1.0, the chance agreement is 1.0 and kappa is `None`: there is nothing to measure when both raters give one answer every time. The judge here is constant, always `B` in unit 2 and always no now, so it cannot rate anything. To measure a rubric criterion you need a rater that varies and items that differ on it. The last line is the peak memory of the notebook, in megabytes.
+
+<Aside type="tip" title="Remember">
+
+- Compare two systems on the same items and count the items on which they differ: an exact sign test and a paired bootstrap interval of the gain say whether a gap is more than chance. Here 17 differing orders split 7 and 10, a tie.
+- Pairing is the right comparison; it narrows the interval when the two systems tend to fail on the same items.
+- Test a judge on pairs whose right answer you know, in both orders: this small judge said `B` every time, so it was right 0.0 of the time with the right note first and 1.0 second.
+- A share near 0.5 on a few pairs says nothing about verbosity or self-preference until the judge passes the swap test.
+- Agreement can be chance: kappa subtracts it, and a rater that gives one answer every time scores 0, or nothing at all.
+
+**Common trap:** the judge agrees with the check on 72.5 percent of the notes, so it mostly works. Here 72.5 percent is what a judge that always says no would score, and kappa was 0.0.
+
+</Aside>
+
+<Aside type="note" title="Want to try the bigger model?">
+
+Optional. The setup cell of the notebook holds one line, `MODEL_ID`. Comment out the `granite-4.0-350m` line and remove the `#` from the `granite-4.0-1b` line, and the notebook writes and judges with IBM's larger model, the one of lessons MLE8 to MLE11, with nothing else changed. It has 1,631,750,144 numbers against 352,379,904, 4.6 times as many.
+
+We ran the notebook once on it, on the same CPU machine, which was shared with other jobs. The cell of unit 1, the 120 notes, took 1,385 seconds against 512 for the 350M model, the position test 199 against 12, the verbosity and self-preference cell 556 against 174, and the agreement cell 259 against 61. The larger writer passed the golden check for 56 notes of prompt `A` and 58 of prompt `B` out of 60, against 13 and 16, and the two prompts differed on 6 orders (2 and 4), a tie again (sign test 0.688). The larger judge was not constant, but it was not trustworthy either: with the right note first it picked it 0.528 of the time and with the right note second 1.0, it chose the same note in both orders for 19 of 36 pairs, and it said yes to all 40 notes when asked one at a time, so its kappa against the golden check was 0.0. A larger model is a better writer here and still a judge to test. A free GPU runtime on Colab may be faster; we did not measure it.
+
+</Aside>
+
+## Finish it
+
+<Exercise id="ml-engineer-evaluating-generative-models-1">
+
+**Kappa by hand.** Two raters, written for this lesson, rated 40 notes as friendly: both said yes for 24 notes, only rater 1 for 6, only rater 2 for 2, and both said no for 8. The lists are built below. Use `kappa` from unit 4 and put in `answer_1` the list of observed agreement, chance agreement and kappa, as it returns them. Expected: `answer_1` is a list of three numbers.
+
+```python
+rater_1 = [True] * 24 + [True] * 6 + [False] * 2 + [False] * 8
+rater_2 = [True] * 24 + [False] * 6 + [True] * 2 + [False] * 8
+answer_1 = None  # replace None with the three numbers that kappa(rater_1, rater_2) returns, as a list
+```
+
+<details>
+<summary>Hint</summary>
+
+`kappa` returns a tuple of three numbers; `list(...)` makes a list of it.
+
+</details>
+
+<details>
+<summary>Half-solution</summary>
+
+```python
+answer_1 = list(kappa(rater_1, rater_2))
+```
+
+</details>
+
+<Solution>
+
+```python
+rater_1 = [True] * 24 + [True] * 6 + [False] * 2 + [False] * 8
+rater_2 = [True] * 24 + [False] * 6 + [True] * 2 + [False] * 8
+answer_1 = list(kappa(rater_1, rater_2))
+```
+
+EXPLAIN1
+
+</Solution>
+
+</Exercise>
+
+## On your own
+
+<Exercise id="ml-engineer-evaluating-generative-models-2">
+
+**Which criterion to rewrite?** Before you start, say in one sentence which criterion you expect to agree least. Then write the cell yourself, in the empty cell of the notebook: for each criterion of `RUBRIC`, build the two lists of ratings from the counts, compute kappa with the function of unit 4, and put in `answer_2` the name of the criterion with the lowest kappa and its kappa, as the list `[name, kappa]`. Expected: `answer_2` is a list of a name and a number.
+
+```python
+RUBRIC = {"facts": (21, 1, 1, 7), "tone": (12, 5, 6, 7), "length": (15, 4, 1, 10)}      # both yes, only rater 1 yes, only rater 2 yes, both no
+```
+
+<details>
+<summary>Hint</summary>
+
+For a criterion `(both, only_1, only_2, neither)`, rater 1 is `[True] * both + [True] * only_1 + [False] * only_2 + [False] * neither`, and rater 2 follows the same order.
+
+</details>
+
+<details>
+<summary>Half-solution</summary>
+
+```python
+kappas = {}
+for name, (both, only_1, only_2, neither) in RUBRIC.items():
+    ...
+answer_2 = ...
+```
+
+</details>
+
+<Solution>
+
+```python
+kappas = {}
+for name, (both, only_1, only_2, neither) in RUBRIC.items():
+    r1 = [True] * both + [True] * only_1 + [False] * only_2 + [False] * neither
+    r2 = [True] * both + [False] * only_1 + [True] * only_2 + [False] * neither
+    kappas[name] = kappa(r1, r2)[2]
+lowest = min(kappas, key=kappas.get)
+answer_2 = [lowest, kappas[lowest]]
+```
+
+EXPLAIN2
+
+</Solution>
+
+</Exercise>
+
+## Check yourself
+
+1. Without looking back: you want to know whether a model that judges prefers the first note it reads. What do you run, and what do you read in the result?
+
+   <details>
+   <summary>answer</summary>
+
+   Pairs whose right answer you know, each shown in both orders. Read the share of right picks in each order, and the share of picks of the first position: a judge without position bias is right as often in one order as in the other.
+
+   </details>
+
+<Exercise id="ml-engineer-evaluating-generative-models-3">
+
+**Spot the flaw.** A colleague writes 20 new wordings of the note prompt, scores each on the same 60 orders against prompt `A` with the sign test of unit 1, and reports the best: it beats `A` with p = 0.03, so the wording is better. Suppose that none of the 20 wordings is really better than `A`, and that the 20 tests are independent. Put in `answer_3` the chance that at least one of the 20 tests still gives p below 0.05, rounded to 3 decimals. Expected: `answer_3` is a number between 0 and 1.
+
+```python
+answer_3 = None  # replace None with the chance, rounded to 3 decimals
+```
+
+<details>
+<summary>Hint</summary>
+
+One test stays below 0.05 with chance 0.05 when nothing is better, so it stays above with chance 0.95. All 20 stay above with chance 0.95 to the power 20.
+
+</details>
+
+<details>
+<summary>Half-solution</summary>
+
+```python
+answer_3 = round(1 - ..., 3)
+```
+
+</details>
+
+<Solution>
+
+```python
+answer_3 = round(1 - 0.95 ** 20, 3)
+```
+
+EXPLAIN3
+
+</Solution>
+
+</Exercise>
+
+**Can you do it?** *I can compare two systems on the same items with an exact test and an interval, test a judge for position, verbosity and self-preference bias, and say whether two raters agree beyond chance.*
+Test: Exercise ml-engineer-evaluating-generative-models-2, done from the notebook without opening the hints.
+
+The pattern to remember: **pair the items, test the orders where the systems differ, put an interval on the gain, test the judge in both orders, and correct agreement for chance.**

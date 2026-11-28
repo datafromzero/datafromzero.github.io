@@ -1,0 +1,596 @@
+---
+id: ml-engineer-attention-and-transformers-from-scratch
+title: Attention and the transformer, built from scratch
+short_title: Attention from scratch
+description: Build attention, multi-head attention and one transformer block from small pieces, check each against PyTorch, and see what position and the mask do.
+stage: ml-engineer
+order: 210
+level: advanced
+duration: 80
+objectives:
+  - Compute scaled dot-product attention by hand on three tokens, and say why the scores are divided by the square root of the key size
+  - Build multi-head attention and check it against `torch.nn.MultiheadAttention`
+  - Show that attention alone ignores the order of tokens, and fix it with position vectors and a causal mask
+  - Train one transformer block on a tiny task and read what its heads learned
+prerequisites:
+  - ml-engineer-text-embeddings-and-transformers
+  - ml-engineer-neural-networks-and-training-loop
+notebook: notebooks/ml-engineer/ml-engineer-attention-and-transformers-from-scratch.ipynb
+reviewed: 2026-11-23
+sources:
+  - title: 'Vaswani et al., Attention Is All You Need (arXiv, full text, sections 3.1 to 3.5, accessed 2026-11-28)'
+    url: https://arxiv.org/pdf/1706.03762
+  - title: 'PyTorch documentation: torch.nn.MultiheadAttention (version 2.15, accessed 2026-11-28)'
+    url: https://docs.pytorch.org/docs/2.15/generated/torch.nn.MultiheadAttention.html
+status: draft
+---
+
+TODO(owner): Environment: a Colab notebook (D60) with no download, key or account; the whole notebook ran in about 20 seconds on one CPU thread (9 of them the training cell; not timed on Colab). Run on Linux, Python 3.13.18, NumPy 2.5.3, PyTorch 2.15.0 (CPU build), twice with the same printed text; not run on a second set of versions (a last digit of a trained number may move, and the lesson says so), on Colab or on a GPU. Written for the lesson, no dataset: the three token vectors and the matrices (small whole numbers, so the arithmetic can be followed by hand), the tokens of Exercises 2 and 3, and the reversal task of unit 4 (8 menu items, random tickets of 6). Every quoted sentence of the paper and of the PyTorch page was read on the page opened on 2026-11-28; that the library keeps the three input matrices in one tensor `in_proj_weight` is read from the notebook's printed names, which the page does not state. Stub changes: title and slug kept; objectives reworded to what the units run; `short_title`, a notebook and the PyTorch source added; no figure (D63: the printed weights show what a drawing would). `reviewed` stays at the stub's date until you publish.
+
+## The question
+
+When a language model reads *iced oat latte*, the vector of *latte* has to carry something of *iced* and *oat*. Lesson MLE7 said that <Term id="glossary-attention">attention</Term> does this by mixing the vectors of the <Term id="glossary-token">tokens</Term>. *What exactly does the mixing compute, and how small is a program that does it?* Here are the three tokens of one order, each a vector of 4 numbers written by hand for this lesson (a real model has hundreds):
+
+| token | its vector |
+|---|---|
+| iced | 1, 0, 1, 0 |
+| oat | 0, 2, 0, 1 |
+| latte | 1, 1, 0, 1 |
+
+By the end you can compute attention by hand and in NumPy, build the multi-head version in PyTorch and check it against the library, say why a transformer needs position vectors and a mask, and train one block on a task that needs them.
+
+<Aside type="note" title="You already know this">
+
+**Match.** In [*Neural networks and the training loop*](/ml-engineer/neural-networks-and-training-loop/) (MLE5) a layer was a matrix product plus a bias, and a training step was five lines. A transformer block is a few such layers and the same five lines.
+
+**Diverge.** A layer of MLE5 gave each person's row its own answer. Attention is the one layer where the rows talk to each other: the output for a token depends on every other token.
+
+</Aside>
+
+## Warm-up
+
+Try each one from memory, then open the answer. Forgot? Follow the link back to that part of the lesson: looking back is part of the review.
+
+1. In lesson [*Text as numbers: tokens, embeddings and transformers*](/ml-engineer/text-embeddings-and-transformers/#3-what-attention-does-to-a-word) (MLE7), when a layer of attention builds the next vector of a token, what does it mix?
+
+   <details>
+   <summary>answer</summary>
+
+   The vectors of every token in the text, itself included, taking more from the tokens that matter to it.
+
+   </details>
+
+2. Write, in order, the things that one training step does, and say where `optimizer.zero_grad()` goes (from [*Neural networks and the training loop*](/ml-engineer/neural-networks-and-training-loop/#3-the-training-loop-and-the-size-of-its-step), MLE5).
+
+   <details>
+   <summary>answer</summary>
+
+   The forward pass gives the chances for a batch and the loss scores them, `loss.backward()` finds the slope of the loss for every number, and `optimizer.step()` moves each number against its slope. `optimizer.zero_grad()` comes at the start of each step, because gradients add up by default.
+
+   </details>
+
+## The big idea
+
+Attention scores every token against every other, turns each token's scores into weights that add up to 1, and gives it the weighted mix of the others' values.
+
+## Learn by doing
+
+About 80 minutes, 4 new ideas: scaled dot-product attention, heads checked against the library, position and the mask, one trained block. The setup cells import NumPy and PyTorch and hold the three tokens above with three small matrices that turn each vector into a *query*, a *key* and a *value* of 2 numbers. No data and no download are needed; the notebook takes about 20 seconds on one CPU thread (not timed on Colab).
+
+<OpenInColab />
+
+### 1. Scaled dot-product attention
+
+**Idea.** Each token asks a question, its query, and offers a label, its key. A pair's *score* is the dot product of the query with the key: the bigger, the better the match. The softmax of one token's scores gives weights that are positive and add up to 1, and the token's output is the sum of the values, each times its weight. The Transformer paper (section 3.2.1) first divides the scores by the square root of the key size `d_k`, and writes the step for all tokens at once, with one row of `Q`, `K` and `V` for each token:
+
+$$
+\text{Attention}(Q, K, V) = \text{softmax}\left(\frac{QK^{\top}}{\sqrt{d_k}}\right)V
+$$
+
+**Try it:** write the function, run it on the three tokens, and print the scores, the weights, the row sums and the outputs.
+
+```python
+def softmax(z):
+    """Softmax along the last axis; subtracting the row maximum changes no result and avoids overflow."""
+    e = np.exp(z - z.max(axis=-1, keepdims=True))
+    return e / e.sum(axis=-1, keepdims=True)
+
+
+def attention(Q, K, V, allowed=None):
+    """Scaled dot-product attention: softmax(Q K^T / sqrt(d_k)) V. `allowed` is True where a token may look."""
+    scores = Q @ K.T / np.sqrt(K.shape[-1])
+    if allowed is not None:
+        scores = np.where(allowed, scores, -np.inf)
+    weights = softmax(scores)
+    return weights @ V, weights, scores
+
+
+out, weights, scores = attention(Q, K, V)
+print(scores)
+print(weights)
+print(weights.sum(axis=1))
+print(out)
+```
+
+**Predict:** Which token does `latte` put the most weight on, and what do the three weights of `iced` look like?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+[[0.    4.243 2.828]
+ [4.243 2.121 4.243]
+ [2.828 3.536 4.243]]
+[[0.011 0.795 0.193]
+ [0.472 0.057 0.472]
+ [0.14  0.284 0.576]]
+[1. 1. 1.]
+[[0.216 1.795]
+ [1.415 1.057]
+ [0.856 1.284]]
+```
+
+</details>
+
+*Why:* The rows are the tokens in the order iced, oat, latte; the columns are the tokens they look at. For `latte` the query is (1, 2) and the keys are (0, 2), (3, 1) and (2, 2). The dot products are 4, 5 and 6, and dividing by the square root of 2 gives 2.828, 3.536 and 4.243, the third row of the scores. The softmax takes e to the power of each, 16.9, 34.3 and 69.6, and divides by their sum, 120.8: the weights 0.140, 0.284 and 0.576. So `latte` looks mostly at itself, then at `oat`. `iced` ignores itself (0.011) and puts four fifths of its weight on `oat`. The output of `latte` is its weights times the rows of `V`: 0.140 x (2, 1) + 0.284 x (0, 2) + 0.576 x (1, 1) = (0.856, 1.284).
+
+**Idea.** Why divide by the square root of `d_k`? The paper explains it in its footnote 4 and its section 3.2.1, in terms of how large the dot products of random vectors get as `d_k` grows. The next cell measures it.
+
+**Try it:** for `d_k` of 4, 64 and 1024, take 2,000 pairs of random vectors and print the spread of their dot products. Then softmax 8 random keys against one query with and without the division, and print the largest weight of each.
+
+```python
+rng = np.random.default_rng(SEED)
+for d_k in [4, 64, 1024]:
+    q = rng.standard_normal((2000, d_k))
+    k = rng.standard_normal((2000, d_k))
+    raw = (q * k).sum(axis=1)                                   # 2,000 dot products of two random vectors
+    keys, query = rng.standard_normal((8, d_k)), rng.standard_normal(d_k)
+    plain, scaled = softmax(keys @ query), softmax(keys @ query / np.sqrt(d_k))
+    print(d_k, round(float(raw.std()), 2), round(float(plain.max()), 3), round(float(scaled.max()), 3))
+```
+
+**Predict:** How large will the spread be for each `d_k`, and what happens to the largest weight without the division?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+4 1.99 0.387 0.236
+64 7.93 0.514 0.257
+1024 32.16 0.992 0.337
+```
+
+</details>
+
+*Why:* The columns are `d_k`, the spread (standard deviation) of the dot products, and the largest weight without and with the division. The paper's footnote 4 assumes the numbers of a query and a key are independent, with mean 0 and variance 1; then their dot product has mean 0 and variance `d_k`. The spread, 1.99, 7.93 and 32.16, is about the square root of `d_k` (2, 8 and 32). The paper suspects that large scores push the softmax into a region where it has extremely small gradients, and the division counters that. Without the division the largest of 8 weights goes from 0.387 to 0.514 to 0.992: at 1,024 one key takes almost everything, and a softmax that saturated has almost no slope left for the other seven. With it the largest weight stays between 0.236 and 0.337. These are random draws of one seed (2026).
+
+### 2. Heads, checked against the library
+
+**Idea.** One attention gives each token one mix. *Multi-head* attention (section 3.2.2) projects the vectors into smaller pieces, attends in each piece in parallel and joins the answers, so that different heads can look at different tokens. `d_model` is the length of a token's vector, `h` the number of heads and `d_h` = `d_model / h` the size of a head. The class has four linear layers (query, key, value and output) and cuts their results into heads with a reshape. To trust a layer you built, run the same numbers through the library's: `torch.nn.MultiheadAttention`, which its page says "allows the model to jointly attend to information from different representation subspaces".
+
+**Try it:** build the class, copy its numbers into the library module and give both the same 2 tickets of 5 tokens. Print whether outputs and weights agree, the numbers each holds and the names of the library's tensors. Then divide by the wrong number on purpose and compare again, and print what the first token gives in each head.
+
+```python
+class MultiHead(nn.Module):
+    """Multi-head self-attention from scratch: project, split into heads, attend in each head, join, project."""
+
+    def __init__(self, d_model, n_heads, scale=None):
+        super().__init__()
+        self.h, self.d_h = n_heads, d_model // n_heads
+        self.scale = math.sqrt(self.d_h) if scale is None else scale
+        self.q, self.k, self.v, self.o = (nn.Linear(d_model, d_model) for _ in range(4))
+
+    def forward(self, x, allowed=None):                           # x: (batch, tokens, d_model)
+        B, T, D = x.shape
+        split = lambda t: t.view(B, T, self.h, self.d_h).transpose(1, 2)       # (batch, heads, tokens, d_h)
+        q, k, v = split(self.q(x)), split(self.k(x)), split(self.v(x))
+        scores = q @ k.transpose(-2, -1) / self.scale             # (batch, heads, tokens, tokens)
+        if allowed is not None:
+            scores = scores.masked_fill(~allowed, float("-inf"))
+        weights = torch.softmax(scores, dim=-1)
+        joined = (weights @ v).transpose(1, 2).reshape(B, T, D)   # glue the heads side by side
+        return self.o(joined), weights
+
+
+D, H = 8, 2
+torch.manual_seed(SEED)
+mine = MultiHead(D, H)
+library = nn.MultiheadAttention(D, H, batch_first=True)
+with torch.no_grad():                                             # give the library our numbers
+    library.in_proj_weight.copy_(torch.cat([mine.q.weight, mine.k.weight, mine.v.weight]))
+    library.in_proj_bias.copy_(torch.cat([mine.q.bias, mine.k.bias, mine.v.bias]))
+    library.out_proj.weight.copy_(mine.o.weight)
+    library.out_proj.bias.copy_(mine.o.bias)
+x = torch.randn(2, 5, D)
+with torch.no_grad():
+    y, w = mine(x)
+    y_lib, w_lib = library(x, x, x, need_weights=True, average_attn_weights=False)
+print(tuple(y.shape), tuple(w.shape))
+print(torch.allclose(y, y_lib, atol=1e-6), torch.allclose(w, w_lib, atol=1e-6))
+print(sum(p.numel() for p in mine.parameters()), sum(p.numel() for p in library.parameters()))
+print([(name, tuple(p.shape)) for name, p in library.named_parameters()])
+wrong = MultiHead(D, H, scale=math.sqrt(D))                       # break it on purpose: divide by the square root of 8, not of 4
+wrong.load_state_dict(mine.state_dict())
+with torch.no_grad():
+    y_wrong, _ = wrong(x)
+print(torch.allclose(y_wrong, y_lib, atol=1e-6))
+print(w[0, 0, 0].detach().numpy().round(3), w[0, 1, 0].detach().numpy().round(3))
+```
+
+**Predict:** Do our outputs and weights equal the library's? Does the check notice the wrong division? Do the two heads give the first token the same weights?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+(2, 5, 8) (2, 2, 5, 5)
+True True
+288 288
+[('in_proj_weight', (24, 8)), ('in_proj_bias', (24,)), ('out_proj.weight', (8, 8)), ('out_proj.bias', (8,))]
+False
+[0.232 0.194 0.241 0.183 0.15 ] [0.292 0.178 0.307 0.127 0.096]
+```
+
+</details>
+
+*Why:* The first line is the shape of our output, 2 tickets of 5 tokens of 8 numbers, and of our weights, a 5 by 5 table for each of the 2 heads of each ticket. The second says both agree to 1e-6, not to the last bit, because the two compute in a different order. Each holds 288 numbers: four layers of 8 x 8 weights and 8 biases. The library keeps the three input matrices stacked in one tensor of 24 rows, `in_proj_weight`, which is why the code concatenates ours. The `False` is the broken layer, divided by the square root of 8 instead of 4: close, and caught, so the check can fail. The last two lines are the first token's weights in head 0 and head 1, 0.232, 0.194, 0.241, 0.183, 0.150 and 0.292, 0.178, 0.307, 0.127, 0.096. Nothing has trained the heads, so they differ only because their numbers began at random; training is what makes heads look at different things.
+
+### 3. Position and the mask
+
+**Idea.** Attention scores pairs of tokens and never asks where a token sits. The paper (section 3.5) says a model with no recurrence and no convolution must be given the position of the tokens, and adds *positional encodings* to the embeddings: vectors of the same length, built from sines and cosines of different frequencies,
+
+$$
+PE_{(pos,\,2i)} = \sin\left(pos / 10000^{2i/d_{model}}\right), \qquad PE_{(pos,\,2i+1)} = \cos\left(pos / 10000^{2i/d_{model}}\right)
+$$
+
+where `pos` is the place of the token and `i` the pair of numbers it belongs to.
+
+**Try it:** print the position vectors of the first three places, shuffle the 5 tokens of the 2 tickets, and compare the outputs of the layer with and without positions added.
+
+```python
+def positions(T, d_model):
+    """Sinusoidal position vectors: sine on the even places, cosine on the odd places, as in the Transformer paper."""
+    pos = torch.arange(T).unsqueeze(1).float()
+    freq = torch.exp(-math.log(10000.0) * torch.arange(0, d_model, 2).float() / d_model)
+    pe = torch.zeros(T, d_model)
+    pe[:, 0::2] = torch.sin(pos * freq)
+    pe[:, 1::2] = torch.cos(pos * freq)
+    return pe
+
+
+perm = torch.tensor([3, 0, 4, 1, 2])                              # a shuffle of the five tokens
+pe = positions(5, D)
+print(pe[:3].numpy().round(3))
+with torch.no_grad():
+    y_a, _ = mine(x)
+    y_b, _ = mine(x[:, perm])
+    y_c, _ = mine(x + pe)
+    y_d, _ = mine(x[:, perm] + pe)
+print(torch.allclose(y_a[:, perm], y_b, atol=1e-6), torch.allclose(y_c[:, perm], y_d, atol=1e-6))
+```
+
+**Predict:** Will the shuffled outputs be the shuffled rows of the original outputs without positions, and with them?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+[[ 0.     1.     0.     1.     0.     1.     0.     1.   ]
+ [ 0.841  0.54   0.1    0.995  0.01   1.     0.001  1.   ]
+ [ 0.909 -0.416  0.199  0.98   0.02   1.     0.002  1.   ]]
+True False
+```
+
+</details>
+
+*Why:* The rows are places 0, 1 and 2: sines on the even numbers, cosines on the odd ones, changing fast at the left of a row and slowly at the right (place 1 gives 0.841 at the first number and 0.001 at the seventh), so each place has its own pattern. The last line has two answers. Without positions the shuffled outputs are exactly the shuffled rows (`True`): attention treats its input as a set, and the layer cannot tell the order. With positions added to the tokens in their places they are not (`False`): the same tokens in another order get different outputs.
+
+**Idea.** The second need runs the other way. A model that writes text one token at a time must not let the token at place `i` see the tokens after it. The paper (section 3.2.3) sets the scores of the forbidden pairs to minus infinity before the softmax: a *causal mask*.
+
+**Try it:** build the mask for 5 tokens and print the weights the third token gives in head 0. Change the last token of each ticket and ask whether the outputs of the other four change, with the mask and without. Last, compare our masked output with the library's.
+
+```python
+T = 5
+allowed = torch.tril(torch.ones(T, T, dtype=torch.bool))          # row i may look at columns 0 to i
+changed = x.clone()
+changed[:, -1] += 1.0                                             # change the last token only
+with torch.no_grad():
+    y_m, w_m = mine(x, allowed)
+    y_m2, _ = mine(changed, allowed)
+    y_o, _ = mine(x)
+    y_o2, _ = mine(changed)
+    y_lib_m, _ = library(x, x, x, attn_mask=~allowed, need_weights=False)       # the library's mask: True means "may not look"
+print(w_m[0, 0, 2].numpy().round(3))
+print(torch.allclose(y_m[:, :-1], y_m2[:, :-1]), torch.allclose(y_o[:, :-1], y_o2[:, :-1]))
+print(torch.allclose(y_m, y_lib_m, atol=1e-6))
+```
+
+**Predict:** What does the third token give to the fourth and fifth, and do the earlier outputs change with the mask, and without?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+[0.244 0.208 0.548 0.    0.   ]
+True False
+True
+```
+
+</details>
+
+*Why:* The first line is the third token's weights over the five: 0.244, 0.208 and 0.548 for tokens one to three, and exactly 0 for the fourth and fifth, because a score of minus infinity becomes a weight of 0 after the softmax. The second line is two answers about the earlier four outputs after the last token changed: with the mask they are unchanged (`True`), because no earlier token can look at the last one; without it they change (`False`). The third line says our masked layer equals the library's. Its boolean `attn_mask` has a True where a pair is *not* allowed to attend, the opposite of our `allowed`, so the code passes `~allowed`.
+
+### 4. One transformer block, trained
+
+**Idea.** A block (section 3.1) is two sub-layers: attention, then a small feed-forward network (two linear layers with a ReLU between, section 3.3), each wrapped as `LayerNorm(x + Sublayer(x))`. Adding the input back is the *residual connection*; layer norm rescales each token's vector to mean 0 and spread 1, with a learned scale and shift.
+
+```python
+class Block(nn.Module):
+    """One transformer block as in the paper: attention, then feed-forward, each with a residual connection and a layer norm."""
+
+    def __init__(self, d_model, n_heads, d_ff):
+        super().__init__()
+        self.attn = MultiHead(d_model, n_heads)
+        self.ff = nn.Sequential(nn.Linear(d_model, d_ff), nn.ReLU(), nn.Linear(d_ff, d_model))
+        self.norm1, self.norm2 = nn.LayerNorm(d_model), nn.LayerNorm(d_model)
+
+    def forward(self, x, allowed=None):
+        a, w = self.attn(x, allowed)
+        x = self.norm1(x + a)
+        return self.norm2(x + self.ff(x)), w
+```
+
+A block should be able to learn something that needs the other tokens and the position. Reversing a ticket needs both: the answer at place 0 is the token at place 5, so each place must look at its mirror. The task: 8 menu items, tickets of 6 random drinks, the target the same ticket backwards. The model is an embedding, optional position vectors, one block with 2 heads and a layer that scores the 8 items. Both models train for 1,500 steps of 64 tickets with the same settings and seed (2026); one gets the position vectors and one does not.
+
+**Try it:** train both and score them on 2,000 new tickets. Print the accuracy of the best guess that ignores order (for each place, the item most frequent on the other five); then for each model its accuracy, its loss on the last batch and its accuracy at each of the 6 places. Last, for one test ticket, print the ticket, the place that each place of the output looks at most in each head, and the weights place 0 gives (the mean of the two heads) in the model with positions.
+
+```python
+VOCAB, LENGTH = 8, 6                                              # 8 menu items, 6 drinks on a ticket
+
+
+class Tiny(nn.Module):
+    """Embedding, optional position vectors, one block, and a layer that scores the 8 menu items."""
+
+    def __init__(self, use_positions, d_model=32, n_heads=2, d_ff=64):
+        super().__init__()
+        self.emb = nn.Embedding(VOCAB, d_model)
+        self.block = Block(d_model, n_heads, d_ff)
+        self.head = nn.Linear(d_model, VOCAB)
+        self.register_buffer("pe", positions(LENGTH, d_model) if use_positions else torch.zeros(LENGTH, d_model))
+
+    def forward(self, tokens):
+        h, w = self.block(self.emb(tokens) + self.pe)
+        return self.head(h), w
+
+
+def tickets(n, rng):
+    """n random tickets and their answers: the same tickets, reversed."""
+    t = torch.tensor(rng.integers(0, VOCAB, size=(n, LENGTH)))
+    return t, t.flip(1)
+
+
+def train(use_positions, steps=1500):
+    torch.manual_seed(SEED)
+    rng = np.random.default_rng(SEED)
+    model = Tiny(use_positions)
+    opt = torch.optim.Adam(model.parameters(), lr=3e-3)
+    for step in range(steps):
+        t, answer = tickets(64, rng)
+        logits, _ = model(t)
+        loss = F.cross_entropy(logits.reshape(-1, VOCAB), answer.reshape(-1))
+        opt.zero_grad()
+        loss.backward()
+        opt.step()
+    return model, loss.item()
+
+
+test_t, test_answer = tickets(2000, np.random.default_rng(100))
+counts = (test_t.unsqueeze(2) == torch.arange(VOCAB)).sum(1)                  # how often each menu item occurs on each ticket
+others = counts.unsqueeze(1) - F.one_hot(test_t, VOCAB)                    # for each place: how often each menu item occurs on the other five
+print("best guess that ignores order:", round(float(others.max(2).values.float().mean() / (LENGTH - 1)), 3))
+models = {}
+for use_positions in [True, False]:
+    model, last_loss = train(use_positions)
+    models[use_positions] = model.eval()
+    with torch.no_grad():
+        right = (model(test_t)[0].argmax(-1) == test_answer).float()
+    print("positions" if use_positions else "no positions", round(float(right.mean()), 3), round(last_loss, 3), [round(float(a), 2) for a in right.mean(0)])
+with torch.no_grad():
+    _, w = models[True](test_t[:1])
+print(test_t[0].tolist())
+print([w[0, h].argmax(-1).tolist() for h in range(2)])            # for each head and each of the 6 places, the place it looks at most
+print(w[0].mean(0)[0].numpy().round(2))                           # place 0, mean of the 2 heads: how much it looks at each place
+```
+
+**Predict:** What accuracy will each model reach, and how close will the model without positions get to the guess that ignores order? Which place does each place of the output look at?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+best guess that ignores order: 0.384
+positions 1.0 0.0 [1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+no positions 0.38 1.283 [0.38, 0.37, 0.38, 0.39, 0.38, 0.38]
+[6, 6, 0, 4, 0, 2]
+[[5, 4, 3, 2, 1, 0], [5, 4, 3, 2, 1, 0]]
+[0.   0.   0.   0.02 0.34 0.64]
+```
+
+</details>
+
+*Why:* The first line is the best accuracy any order-blind rule can reach on these tickets: 0.384. The model with positions gets every one of the 2,000 x 6 answers right (accuracy 1.0, a last loss that rounds to 0.0). The model without positions gets 0.38, at every place alike (0.37 to 0.39), and its last loss is 1.283: it learned the best order-blind rule and no more. The one difference is the position vectors. The ticket is (6, 6, 0, 4, 0, 2); the next line gives, for each head, the place looked at most from places 0 to 5: 5, 4, 3, 2, 1, 0 in both heads. Each place looks at its mirror, as the task needs: attention learned a lookup by position. Place 0 puts 0.64 of its mean weight on place 5 and 0.34 on place 4. This is one ticket and one trained model; another seed or PyTorch can move a last digit.
+
+<Aside type="tip" title="Remember">
+
+- Attention is `softmax(Q K^T / sqrt(d_k)) V`: scores, weights that add up to 1, a weighted mix of values.
+- The division by the square root of `d_k` keeps the size of the scores about 1 however long the vectors are.
+- Heads are the same attention on slices. A layer you build earns trust when it equals the library's to 1e-6, and a check must be able to fail.
+- Attention ignores order until position vectors are added; a causal mask sets forbidden scores to minus infinity before the softmax.
+- A block is attention and a feed-forward network, each as `LayerNorm(x + Sublayer(x))`.
+
+**Common trap:** a mask applied to the weights after the softmax. The weights above the diagonal read 0, but the softmax has already used the scores of the tokens to come.
+
+</Aside>
+
+## Finish it
+
+<Exercise id="ml-engineer-attention-and-transformers-from-scratch-1">
+
+**Numbers in a block.** The block of unit 4 has 8 numbers in each token's vector (`d`) and a feed-forward layer of 16 (`f`). Count the numbers it learns by formula, then check the count against the library. The attention part is given. Put the total in `answer_1`. Expected: `answer_1` is a whole number.
+
+```python
+d, f = 8, 16
+attention_numbers = 4 * d * (d + 1)                  # given: four linear layers (query, key, value, output), each d inputs, d outputs and d biases
+feed_forward_numbers = None                          # replace None: two linear layers with biases, d to f and f to d
+norm_numbers = None                                  # replace None: two layer norms, each with a scale and a shift for every one of the d places
+answer_1 = None                                      # replace None with the total
+```
+
+<details>
+<summary>Hint</summary>
+
+A linear layer with `n_in` inputs and `n_out` outputs has `n_in * n_out` weights and `n_out` biases. A layer norm has a scale and a shift for each of the `d` places.
+
+</details>
+
+<details>
+<summary>Half-solution</summary>
+
+```python
+feed_forward_numbers = d * f + f + f * d + d
+norm_numbers = 2 * 2 * d
+answer_1 = attention_numbers + feed_forward_numbers + norm_numbers
+```
+
+</details>
+
+<Solution>
+
+```python
+d, f = 8, 16
+attention_numbers = 4 * d * (d + 1)
+feed_forward_numbers = d * f + f + f * d + d
+norm_numbers = 2 * 2 * d
+answer_1 = attention_numbers + feed_forward_numbers + norm_numbers
+print(answer_1, sum(p.numel() for p in Block(8, 2, 16).parameters()))
+```
+
+The answer is 600: the attention layers hold 288, the feed-forward layers 144 + 136 = 280 and the two layer norms 32 (a scale and a shift for 8 places, twice). The library count, `sum(p.numel() for p in Block(8, 2, 16).parameters())`, gives the same 600. Position vectors and the embedding are not part of the block.
+
+</Solution>
+
+</Exercise>
+
+## On your own
+
+<Exercise id="ml-engineer-attention-and-transformers-from-scratch-2">
+
+**A padded ticket.** Before you start, say in one sentence what you expect: a token that is only padding should get weight 0 from every other token. A batch pads short tickets with an empty token, here the first of four tokens (`X2[0]`). Write the cell yourself, in the empty cell of the notebook: compute `Q2`, `K2`, `V2` from `X2` with the matrices of the notebook (`Wq`, `Wk`, `Wv`), run `attention` with a mask that stops every token from looking at the padding token, and put the weights of the last token, rounded to 3 decimals, in the list `answer_2`. Expected: `answer_2` is a list of four numbers; the first is 0.0 and the four add up to 1.
+
+```python
+X2 = np.array([[0.0, 0.0, 0.0, 0.0],
+               [1.0, 0.0, 1.0, 0.0],
+               [0.0, 2.0, 0.0, 1.0],
+               [2.0, 1.0, 0.0, 0.0]])            # the first row is padding: an empty token
+```
+
+<details>
+<summary>Hint</summary>
+
+The mask has one entry for each key: `allowed = np.array([False, True, True, True])`. `attention` accepts it in `allowed`; a row of `weights` is what one token gives to every key.
+
+</details>
+
+<details>
+<summary>Half-solution</summary>
+
+```python
+Q2, K2, V2 = X2 @ Wq, X2 @ Wk, X2 @ Wv
+allowed = ...
+out2, weights2, _ = attention(Q2, K2, V2, allowed)
+answer_2 = ...
+```
+
+</details>
+
+<Solution>
+
+```python
+Q2, K2, V2 = X2 @ Wq, X2 @ Wk, X2 @ Wv
+allowed = np.array([False, True, True, True])        # no token may look at the padding token
+out2, weights2, _ = attention(Q2, K2, V2, allowed)
+answer_2 = [round(float(v), 3) for v in weights2[-1]]
+```
+
+The answer is `[0.0, 0.025, 0.87, 0.104]`: the last token puts 0.87 on the third token and nothing on the padding token, and the row still adds up to 1. The mask goes in before the softmax, so the padding token takes no share of it. Without the mask the padding token would get 0.006 and the others a little less.
+
+</Solution>
+
+</Exercise>
+
+## Check yourself
+
+1. Without looking back: which two things does a transformer need that attention alone does not give, and where does each enter?
+
+   <details>
+   <summary>answer</summary>
+
+   The order of the tokens, which enters as position vectors added to the embeddings, and, for a model that writes text one token at a time, a causal mask, which sets the scores of later tokens to minus infinity before the softmax.
+
+   </details>
+
+<Exercise id="ml-engineer-attention-and-transformers-from-scratch-3">
+
+**Spot the flaw.** A colleague writes a causal attention and says: no token can see the future, because every weight above the diagonal is 0. The given code sets those weights to 0 after the softmax. Run the test the colleague skipped: change the last of 4 tokens and put in `answer_3` how many of the other 3 tokens get a different output. Expected: `answer_3` is a whole number from 0 to 3.
+
+```python
+def causal_after(Q, K, V):
+    """The colleague's version: softmax first, then zero the weights above the diagonal."""
+    weights = softmax(Q @ K.T / np.sqrt(K.shape[-1]))
+    weights = weights * np.tril(np.ones((len(Q), len(Q))))
+    return weights @ V
+
+
+X4 = np.vstack([X, [[1.0, 2.0, 1.0, 0.0]]])
+X4b = X4.copy()
+X4b[-1] += 1.0                                       # change the last token only
+
+before = causal_after(X4 @ Wq, X4 @ Wk, X4 @ Wv)
+after = causal_after(X4b @ Wq, X4b @ Wk, X4b @ Wv)
+answer_3 = None                                      # replace None: how many of the first 3 output rows differ
+```
+
+<details>
+<summary>Hint</summary>
+
+Compare `before[:3]` with `after[:3]` row by row, for example with `np.isclose(...).all(axis=1)`.
+
+</details>
+
+<details>
+<summary>Half-solution</summary>
+
+```python
+answer_3 = int((~np.isclose(before[:3], after[:3]).all(axis=1)).sum())
+```
+
+</details>
+
+<Solution>
+
+```python
+before = causal_after(X4 @ Wq, X4 @ Wk, X4 @ Wv)
+after = causal_after(X4b @ Wq, X4b @ Wk, X4b @ Wv)
+answer_3 = int((~np.isclose(before[:3], after[:3]).all(axis=1)).sum())
+```
+
+The answer is 3: all three earlier tokens change. The softmax already used the score of the last token in its denominator, so zeroing its weight afterwards hides the leak without removing it (the rows also no longer add up to 1). The fix is the mask of unit 3: set the scores above the diagonal to minus infinity before the softmax, `np.where(allowed, scores, -np.inf)`, as `attention(Q, K, V, allowed)` does. Then the three rows do not change.
+
+</Solution>
+
+</Exercise>
+
+**Can you do it?** *I can compute scaled dot-product attention on a few tokens, build multi-head attention and check it against a library layer, and say what position vectors and a mask are for.*
+Test: Exercise ml-engineer-attention-and-transformers-from-scratch-2, done from the notebook without opening the hints.
+
+The pattern to remember: **score every pair, softmax each row, mix the values; add positions for order and a mask for the future; check a hand-built layer against the library.**
