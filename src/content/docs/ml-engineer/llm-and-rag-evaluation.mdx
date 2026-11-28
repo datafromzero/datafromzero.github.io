@@ -21,6 +21,16 @@ reviewed: 2026-11-26
 sources:
   - title: 'Google for Developers: Rules of Machine Learning, rules 2 and 24 (accessed 2026-11-25)'
     url: https://developers.google.com/machine-learning/guides/rules-of-ml
+  - title: 'SciPy documentation: BinomTestResult.proportion_ci, methods exact, wilson and wilsoncc (accessed 2026-11-28)'
+    url: https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats._result_classes.BinomTestResult.proportion_ci.html
+  - title: 'Newcombe, Two-sided confidence intervals for the single proportion: comparison of seven methods (Statistics in Medicine 17, 857-872, 1998; abstract, accessed 2026-11-28)'
+    url: https://pubmed.ncbi.nlm.nih.gov/9595616/
+  - title: 'McNemar, Note on the sampling error of the difference between correlated proportions or percentages (Psychometrika 12, 153-157, 1947; abstract, accessed 2026-11-28)'
+    url: https://link.springer.com/article/10.1007/BF02295996
+  - title: 'statsmodels documentation: mcnemar, the exact binomial option (accessed 2026-11-28)'
+    url: https://www.statsmodels.org/stable/generated/statsmodels.stats.contingency_tables.mcnemar.html
+  - title: 'Zheng et al., Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena (arXiv 2306.05685, section 3.3 with Tables 2 and 3, accessed 2026-11-28)'
+    url: https://arxiv.org/abs/2306.05685
 status: published
 ---
 
@@ -233,6 +243,45 @@ lost [10] gained [5]
 </details>
 
 *Why:* The columns are the version, the answers that pass all three checks, the traps refused, the mean prompt tokens, the mean completion tokens, the dollars for 1,000 answers that called the model, and the median seconds on this machine. Version v1 passes 8 and costs $0.626; 12 of the 22 questions called the model and the other 10 were stopped by the threshold. Version v2 passes 8 and costs $0.600, 4 percent less: the added sentence put tokens into every prompt (440 to 448) and made the completions shorter (37 to 30). The median seconds (15.6 and 14.8) differ by less than a second, and in another run of the same cell their order was the other way round (14.5 and 15.4), so they say nothing about the change. The last line says which questions changed: v2 lost the question numbered 10, the eleventh, about adding a second step to a CTE, and gained the question numbered 5, the sixth, about `JOIN` on its own. The two totals are equal; the totals alone would have said that nothing changed.
+
+<details>
+<summary>Why it works (optional, for the curious)</summary>
+
+**An interval for 8 of 16.** For $$k$$ passes in $$n$$ questions, with $$\hat p = k/n$$ and $$z = 1.96$$ for 95 percent, the Wilson interval for the true pass rate is
+
+$$
+\frac{\hat p + \frac{z^2}{2n} \pm z\sqrt{\frac{\hat p(1-\hat p)}{n} + \frac{z^2}{4n^2}}}{1 + \frac{z^2}{n}}
+$$
+
+For 8 of 16 it runs from 0.28 to 0.72: a system that passes half of these could pass from about a quarter to nearly three quarters of similar questions (it treats the 16 questions as independent, though they come two for each lesson). SciPy's `wilson` method cites Wilson (1927) and Newcombe (1998). Newcombe found that simple interval formulas cover poorly, and recommended score and tail-area methods.
+
+**A paired comparison.** v1 and v2 answered the same 16 questions, so only the questions that changed carry information. If the prompt made no difference, each changed question is equally likely to go either way, so the number lost follows a binomial distribution with chance 1/2 out of lost plus gained. McNemar (1947) gave the test for correlated proportions, and the statsmodels page for `mcnemar` says of its `exact` option that "the binomial distribution will be used". Here 1 was lost and 1 gained, and the two-sided p is 1.0: no evidence of a change, and no evidence of none. A 6 to 0 split would give p = 0.031 and 7 to 1 only 0.07, so 16 questions can show only a large swing.
+
+**The judge.** Zheng et al. (2023, section 3.3) name three biases of a language-model judge: position (favoring a place), verbosity (longer answers) and self-enhancement (its own model's answers). Of the three judges they tested, all showed strong position bias (their Table 2), and their verbosity test fooled two of them in 91.3 percent of cases and GPT-4, the best, in 8.7 percent (Table 3). They say their data could not settle self-enhancement, which matters here because unit 3's judge is the model that wrote the answers.
+
+```python
+from scipy.stats import binomtest
+
+before, after = report("v1")[0], report("v2")[0]                      # pass or fail on all three checks, for the 16 golden questions
+lost = sum(b and not a for b, a in zip(before, after))               # passed in v1, fails in v2
+gained = sum(a and not b for b, a in zip(before, after))             # fails in v1, passes in v2
+for name, passes in [("v1", before), ("v2", after)]:
+    ci = binomtest(sum(passes), len(passes)).proportion_ci(confidence_level=0.95, method="wilson")
+    print(name, sum(passes), "of", len(passes), "Wilson 95%:", round(ci.low, 3), round(ci.high, 3))
+print("both pass", sum(b and a for b, a in zip(before, after)), "lost", lost, "gained", gained, "both fail", sum(not b and not a for b, a in zip(before, after)))
+print("McNemar exact p:", round(binomtest(min(lost, gained), lost + gained, 0.5).pvalue, 3))     # only the questions that changed count
+print("6 lost, 0 gained:", round(binomtest(0, 6, 0.5).pvalue, 3), "| 7 lost, 1 gained:", round(binomtest(1, 8, 0.5).pvalue, 3))
+```
+
+```text
+v1 8 of 16 Wilson 95%: 0.28 0.72
+v2 8 of 16 Wilson 95%: 0.28 0.72
+both pass 7 lost 1 gained 1 both fail 7
+McNemar exact p: 1.0
+6 lost, 0 gained: 0.031 | 7 lost, 1 gained: 0.07
+```
+
+</details>
 
 <Aside type="tip" title="Remember">
 

@@ -24,6 +24,10 @@ sources:
     url: https://docs.pytorch.org/tutorials/beginner/basics/optimization_tutorial.html
   - title: 'PyTorch tutorials: Build the neural network (accessed 2026-11-25)'
     url: https://docs.pytorch.org/tutorials/beginner/basics/buildmodel_tutorial.html
+  - title: 'Goodfellow, Bengio and Courville, Deep Learning (MIT Press, 2016), sections 6.5.2 and 6.5.3, the chain rule and back-propagation (accessed 2026-11-28)'
+    url: https://www.deeplearningbook.org/contents/mlp.html
+  - title: 'Rumelhart, Hinton and Williams, Learning representations by back-propagating errors (Nature 323, 533-536, 1986; abstract, accessed 2026-11-28)'
+    url: https://www.nature.com/articles/323533a0
 status: published
 ---
 
@@ -417,6 +421,54 @@ The loss after each epoch of three of the four runs, and the walk of their steps
 <li id="lr-c3"><span class="sa-cl c-flt">Too large: 10.0</span> Each step is ten times the slope: it jumps over the bottom and bounces from wall to wall.</li>
 </ol>
 </figure>
+
+<details>
+<summary>Why it works (optional, for the curious)</summary>
+
+The line `loss.backward()` is the chain rule, applied one link at a time from the loss back to every number. For one person with the label $$y$$, the 19, 8, 1 network of this unit computes, in this order (the hidden layer has weights $$W_{jk}$$ and biases $$b_j$$, the output neuron weights $$v_j$$ and a bias $$c$$, and $$\sigma$$ is the sigmoid):
+
+$$
+z_j = \sum_k W_{jk}x_k + b_j, \quad h_j = \max(0, z_j), \quad s = \sum_j v_j h_j + c, \quad p = \sigma(s), \quad L = -\big(y\ln p + (1-y)\ln(1-p)\big)
+$$
+
+The first link is the output sum $$s$$. The loss has slope $$\partial L/\partial p = (p-y)/\big(p(1-p)\big)$$ and the sigmoid has slope $$\partial p/\partial s = p(1-p)$$, so the two factors cancel:
+
+$$
+\delta = \frac{\partial L}{\partial s} = p - y
+$$
+
+A weight of the output neuron changes $$s$$ by $$h_j$$ for each unit it grows, so $$\partial L/\partial v_j = \delta\, h_j$$. A weight of the hidden layer reaches the loss through $$z_j$$, then $$h_j$$ (slope 1 where $$z_j > 0$$, otherwise 0), then $$v_j$$:
+
+$$
+\frac{\partial L}{\partial W_{jk}} = \delta \; v_j \; [z_j > 0] \; x_k
+$$
+
+Every link is one factor, and $$\delta$$ is computed once and reused by every weight behind it (Goodfellow, Bengio and Courville, *Deep Learning*, sections 6.5.2 and 6.5.3). Rumelhart, Hinton and Williams (1986) named this back-propagation: it repeatedly adjusts the weights to shrink the difference between actual and desired output.
+
+The cell below takes the first fitting person (who churned, so $$y = 1$$) and the untrained network of unit 2, computes the two slopes in NumPy and prints each beside the one `loss.backward()` stored.
+
+```python
+x0, y0 = Xf[:1], yf[:1]                                    # one person, kept as a 1-row batch: saw the paywall, churned
+untrained.zero_grad()
+loss_fn(untrained(x0), y0).backward()                      # PyTorch's slopes
+W1, b1, W2, b2 = [q.detach().double().numpy() for q in untrained.parameters()]
+z = W1 @ x0[0].double().numpy() + b1                       # forward pass: the 8 sums
+h = np.maximum(z, 0)                                       # ReLU
+p = 1 / (1 + np.exp(-(W2[0] @ h + b2[0])))                 # the chance
+d = p - y0.item()                                          # slope of the loss at the output sum: p - y
+j, k = 3, 17                                               # hidden neuron 3 and column 17 (saw_paywall), counting from 0
+print(round(d * h[j], 6), round(untrained[2].weight.grad[0, j].item(), 6))
+print(round(d * W2[0, j] * (z[j] > 0) * x0[0, k].item(), 6), round(untrained[0].weight.grad[j, k].item(), 6))
+```
+
+```text
+-0.275148 -0.275148
+-0.031493 -0.031493
+```
+
+Each line holds the NumPy slope, then PyTorch's. The untrained network gave this person the chance $$p = 0.522$$, so $$\delta = -0.478$$; hidden neuron 3 was switched on ($$z_3 = 0.576$$). Both slopes are negative, so raising either weight lowers the loss. The five hidden neurons whose sum was negative got a slope of exactly 0 for every one of their weights.
+
+</details>
 
 ### 4. Two curves, and where they part
 
