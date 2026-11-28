@@ -129,6 +129,27 @@ headings are gone: their content moves as below.
   word a unit does not need; keep every rule, source, number and Predict.
 - **Sourcing and numbers:** unchanged. Each rule keeps the doc sentence it rested on; recompute every number with DuckDB.
 
+## Why it works blocks (SPEC D70)
+
+Owner decision, 2026-11-27, from learner panel round 2: strong learners want the reason a method works, not only the steps.
+A "Why it works" block is the optional layer for them. A lesson has one only when the owner's brief names it (batch 1: C7, C8, DS5, DS8).
+
+- **Format.** A native `<details>` whose summary is exactly `Why it works (optional, for the curious)`; zero JavaScript, no component.
+  Plain prose, LaTeX as D51 (`$$...$$`, every symbol defined), and at most one code snippet with its printed output in a `text` block.
+  About 250 words or fewer besides the snippet. Never a `<Term>`, a figure or a new exercise inside it.
+- **Placement.** Right after the unit it explains: after that unit's Why and "In symbols" lines, before the next `###` heading. At most one per unit.
+- **Optional.** Nothing later in the lesson, no exercise and no check depends on it; the lesson is complete with it closed. It never
+  states the answer to a Predict or an exercise and never reuses an exercise's data or query (grep the exercises for every number in it).
+- **Sourced.** Each claim rests on a primary source (a paper or a textbook, with section or page) that you opened. Link it in the
+  block as the author and year, add it to the lesson's `sources` with the sections used, and say in the report which pages you
+  could only reach as an abstract or a copy. A step that is your own reasoning (a short derivation, a limiting case) is written as
+  such and checked by a number you ran.
+- **Computed.** Every number in the block is printed by the snippet shown, run on the lesson's own data (`datasets/.../v1`, the
+  notebook's setup cell) and equal to the numbers the lesson already prints. Write the snippet with the notebook's own variable names.
+  Say what a number does not show (a small simulation, one dataset).
+- **Duration.** Closed content counts at half (D65): run `node scripts/lesson-duration.mjs --detail`, set `duration` and the
+  "About N minutes" line to the `new` value (`--write` changes every lesson, so revert the files that are not yours).
+
 ## Rules the reviews kept catching
 
 - **Duration comes from the model (SPEC D65, owner).** After writing or changing a lesson, run `node scripts/lesson-duration.mjs --detail` and set `duration` to the `new` value of its row (rounded to 5 minutes); `npm run check:durations` fails when the stated value is more than 20% below the model. The model counts prose at 165 words a minute, code, RunSQL runs, Predict prompts, exercises, figures and setup; it assumes a beginner, so never shorten a lesson's duration by hand to look lighter. The "About N minutes" line of Learn by doing (rule 1 of the shape) must equal `duration`: `node scripts/lesson-duration.mjs --write` rewrites both, and the check fails on a mismatch. A lesson that needs a tool with an account or an installer is added to `SETUP` in the script. Simulations and capstones are timeboxed (`TIMEBOXED` in the script): their duration is the clock the lesson sets.

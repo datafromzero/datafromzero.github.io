@@ -33,6 +33,12 @@ sources:
     url: https://www.itl.nist.gov/div898/handbook/pmd/section1/pmd132.htm
   - title: 'NIST Dataplot reference manual: PREDICTION LIMITS for a mean (accessed 2026-11-20)'
     url: https://www.itl.nist.gov/div898/software/dataplot/refman1/auxillar/predlimi.htm
+  - title: 'Brown, L. D., Cai, T. T., & DasGupta, A. (2001). Interval Estimation for a Binomial Proportion. Statistical Science, 16(2), 101–133, abstract (opened 2026-11-28)'
+    url: https://doi.org/10.1214/ss/1009213286
+  - title: 'Wilson, E. B. (1927). Probable inference, the law of succession, and statistical inference. Journal of the American Statistical Association, 22(158), 209–212, as cited in the SciPy documentation of binomtest (accessed 2026-11-28)'
+    url: https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.binomtest.html
+  - title: 'UC Berkeley Stat 135, Survey Sampling: Inference, the finite population correction (accessed 2026-11-28)'
+    url: https://stat135.berkeley.edu/spring-2026/lectures/lecture-3.html
 status: published
 ---
 
@@ -326,6 +332,46 @@ $$
 \approx 12.804 \pm 1.004 = [11.80,\ 13.81]
 \end{gathered}
 $$
+
+<details>
+<summary>Why it works (optional, for the curious)</summary>
+
+**A better interval for a share.** The formula above measures the SE at the sample share $$\hat{p}$$ and trusts a bell curve around it. With few orders, or a share near 0 or 1, that is shaky: Brown, Cai and DasGupta ([2001](https://doi.org/10.1214/ss/1009213286), abstract) show the coverage of this "Wald" interval is erratic, and recommend the Wilson interval for small $$n$$. The Wilson interval ([Wilson, 1927](https://doi.org/10.1080/01621459.1927.10502953)) keeps every candidate share $$p_0$$ for which $$\hat{p}$$ lies within 1.96 SEs measured at $$p_0$$, and solving that for $$p_0$$ gives
+
+$$
+\frac{\hat{p} + \dfrac{z^2}{2n} \pm z\sqrt{\dfrac{\hat{p}(1-\hat{p})}{n} + \dfrac{z^2}{4n^2}}}{1 + \dfrac{z^2}{n}}, \qquad z = 1.96
+$$
+
+**Sampling without replacement.** The unit draws with replacement, so every draw is independent. Draw 200 different orders from the 1,800 instead, and each order taken leaves fewer unknown ones: the SE shrinks by the finite-population correction $$\sqrt{(N-n)/(N-1)}$$ (see the [Stat 135 notes](https://stat135.berkeley.edu/spring-2026/lectures/lecture-3.html) of UC Berkeley).
+
+```python
+from scipy.stats import binomtest
+z = 1.96
+for part in (sample.iloc[:20], sample):                  # the first 20 orders of unit 1, then all 200
+    n = len(part)
+    k = int((part["payment_method"] == "mobile").sum())
+    wald = k / n + np.array([-1, 1]) * z * np.sqrt(k / n * (1 - k / n) / n)
+    wilson = binomtest(k, n).proportion_ci(method="wilson")        # SciPy's version of the formula above
+    print(k, n, np.round(wald, 3), round(wilson.low, 3), round(wilson.high, 3))
+N, n = len(orders), 200                                  # 1,800 orders, a sample of 200 different ones
+mobile = (orders["payment_method"] == "mobile").to_numpy()
+P = mobile.mean()
+se_with = np.sqrt(P * (1 - P) / n)                       # the formula of unit 1, as if drawn with replacement
+fpc = np.sqrt((N - n) / (N - 1))
+draw = np.random.default_rng(1)
+shares = [mobile[draw.choice(N, n, replace=False)].mean() for _ in range(20_000)]
+print(round(fpc, 3), round(se_with, 4), round(se_with * fpc, 4), round(float(np.std(shares)), 4))
+```
+
+```text
+2 20 [-0.031  0.231] 0.028 0.301
+52 200 [0.199 0.321] 0.204 0.325
+0.943 0.0325 0.0307 0.0306
+```
+
+With 2 mobile orders of 20, the Wald interval dips below zero, which no share can; Wilson's stays inside 0 to 1. (The share of all 1,800 orders, 0.303, lies just outside both: about one 95 percent interval in twenty misses.) With 200 orders the two nearly agree. In 20,000 samples of 200 different orders the share spread by 0.0306: the corrected 0.0307, not the uncorrected 0.0325.
+
+</details>
 
 ### 2. What the 95 percent means, and what makes an interval narrower
 
