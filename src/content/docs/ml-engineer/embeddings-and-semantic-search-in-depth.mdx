@@ -6,7 +6,7 @@ description: Compare scores, indexes and chunk sizes on the retrieval corpus of 
 stage: ml-engineer
 order: 250
 level: advanced
-duration: 75
+duration: 80
 objectives:
   - Say what cosine, dot product and distance rank, and when they agree
   - Build a small approximate index and measure its recall at 10 against exact search
@@ -82,7 +82,7 @@ A semantic search ranks paragraphs by a score between vectors, an index trades s
 
 ## Learn by doing
 
-About 75 minutes, 3 new ideas: what the score ranks, an approximate index and its recall, a budget of tokens. The setup cells read the corpus of lesson MLE9 (eight SQL lessons; if a download stops with a message about 429, too many requests, wait a minute and run the cell again; a clone of the repository can be used instead of the download, and its copy of the lessons may differ slightly from the tag, so numbers can differ a little), its 16 questions with their answer phrases and its 8 traps, added every other published lesson of the SQL, Excel and Python stages as `POOL` (2,316 paragraphs, 87,299 words, after the 38 paragraphs that occur twice were dropped), embedded the pool once with `all-MiniLM-L6-v2` (22 seconds on two CPU threads), and defined `make_chunks` and `rank_hits`, the count of questions whose answer phrase is among the top `k` chunks of a score matrix. A second encoder `raw` is the same transformer and pooling without the last step, which scales every vector to length 1.
+About 80 minutes, 3 new ideas: what the score ranks, an approximate index and its recall, a budget of tokens. The setup cells read the corpus of lesson MLE9 (eight SQL lessons; if a download stops with a message about 429, too many requests, wait a minute and run the cell again; a clone of the repository can be used instead of the download, and its copy of the lessons may differ slightly from the tag, so numbers can differ a little), its 16 questions with their answer phrases and its 8 traps, added every other published lesson of the SQL, Excel and Python stages as `POOL` (2,316 paragraphs, 87,299 words, after the 38 paragraphs that occur twice were dropped), embedded the pool once with `all-MiniLM-L6-v2` (22 seconds on two CPU threads), and defined `make_chunks` and `rank_hits`, the count of questions whose answer phrase is among the top `k` chunks of a score matrix. A second encoder `raw` is the same transformer and pooling without the last step, which scales every vector to length 1.
 
 <OpenInColab />
 
@@ -125,6 +125,14 @@ hits in the top 3: 12 12 12
 </details>
 
 *Why:* The first line is the 80 chunks and the shortest, the median and the longest raw vector: 1.86, 2.21 and 3.2, the longest 1.7 times the shortest. The next two lines are `True`: the cosine of the raw vectors equals the dot product of the normal ones, and the squared distance equals 2 minus twice the cosine, in every pair. So distance and cosine give one order, and for 0 of 16 questions does the best chunk change. The dot product of the raw vectors mixes the angle with the lengths, and for 8 of the 16 questions another chunk comes first. The last line shows what it did to the answers: 12 questions find their phrase in the top 3 under all three scores, so here the lengths reordered the list without losing the answer. That is one corpus and 16 questions. The rule is to give a search one score on purpose: normalize, then the dot product is the cosine, or use the cosine.
+
+In symbols, for two vectors $$u$$ and $$v$$ with lengths $$\lVert u \rVert$$ and $$\lVert v \rVert$$,
+
+$$
+\cos(u, v) = \frac{u \cdot v}{\lVert u \rVert\, \lVert v \rVert}, \qquad \lVert u - v \rVert^{2} = \lVert u \rVert^{2} + \lVert v \rVert^{2} - 2\, u \cdot v
+$$
+
+where $$u \cdot v$$ is the dot product, the sum of the products of the numbers in the same place, which equals $$\lVert u \rVert\, \lVert v \rVert \cos(u, v)$$. When both lengths are 1 the first gives $$u \cdot v = \cos(u, v)$$ and the second gives $$\lVert u - v \rVert^{2} = 1 + 1 - 2\cos(u, v) = 2 - 2\cos(u, v)$$: the larger the cosine, the smaller the distance, one order, the two `True` lines. For a raw question vector, the length $$\lVert q \rVert$$ is the same for every chunk, so the dot product ranks the chunks by $$\lVert v \rVert \cos(q, v)$$: two chunks at the same angle to the question differ by their lengths, and the longest raw vector of the run, 3.2, scores $$3.2 / 1.86 = 1.7$$ times as high as the shortest, 1.86, which is why the best chunk changed for 8 of the 16 questions. The product `Q @ V.T` is the cosine only because `V` and `Q` were scaled to length 1 first.
 
 ### 2. Exact search, approximate search, and recall
 
@@ -185,6 +193,14 @@ for nprobe in [1, 2, 4, 8, 16, 32]:
 </details>
 
 *Why:* The first line is the paragraphs in the pool, the queries, and the sizes of four of the 32 clusters (the smallest and every eighth after it): 15, 58, 71 and 85 paragraphs. Each next line is the clusters opened, the mean recall at 10 and the mean share of the pool compared, with the 32 centers counted as comparisons. With one cluster the index compares 5 percent of the pool and finds 0.452 of the exact top 10: more than half of what exact search finds is lost. It takes 8 clusters, 28 percent of the pool, to pass 0.85, and 16 clusters, 53 percent, to pass 0.95 (0.968). With all 32 clusters recall is 1.0 and the work is 101 percent of exact search, because the centers are compared as well. On this pool an index of this kind spends about half the work of exact search to keep 0.97 of its answers: the neighbors of a query are spread over several clusters, since one cluster held less than half of them. It is a measurement of one pool and one kind of index.
+
+In symbols, the recall at 10 of one query and the share of the pool compared are
+
+$$
+\text{recall@10}(q) = \frac{\lvert \text{top 10 of the index} \cap \text{top 10 of exact search} \rvert}{10}, \qquad \text{share}(q) = \frac{32 + \lvert \text{vectors in the opened clusters} \rvert}{N}
+$$
+
+where $$N$$ is the 2,316 paragraphs, and the cells print the mean of each over the 65 queries. The clusters to open are the `nprobe` ones with the largest dot product $$q \cdot c_j$$ with their center $$c_j$$, the mean of the cluster's vectors, which the code does not scale to length 1. A recall of 0.452 means that on average 4.52 of the 10 exact neighbors are returned. With all 32 clusters open the index compares every paragraph and the 32 centers, $$(2316 + 32)/2316 = 1.014$$, the printed 1.014, and finds all of them. Exact search itself is the product $$q \cdot v$$ with each of the $$N$$ vectors of $$d = 384$$ numbers, $$N \times d$$ multiplications for one query: $$200{,}000 \times 384 = 76{,}800{,}000$$ for the 3.7 milliseconds of the last cell.
 
 **Try it:** run the same measurement with Faiss: its exact index (`IndexFlatIP`, the inner product, which is the cosine here) must equal the matrix product, and its HNSW index is tried at four settings of `efSearch`, the number of candidates the graph walk keeps. Then time the exact matrix product on 200,000 random vectors.
 
@@ -299,6 +315,14 @@ windows 120/60 122 159 12 9 297
 </details>
 
 *Why:* The first five lines give the cut, its number of chunks, the mean tokens of a chunk, the questions found in the top 3, the questions found within the 400-token budget and the mean tokens that budget spent. In the top 3 the 40-word chunks find 8 questions, as in lesson MLE9, and every other cut finds 12; but the 40-word chunks put 3 times 51 tokens in the prompt and the 200-word ones 3 times 225. Under the budget the order changes: the 40-word chunks find 13, taking about seven of them, the 80-word and 120-word chunks 12, and the 200-word chunks and the overlapping windows only 9, because one chunk of 225 tokens or two windows of 159 fill most of the budget. The 13 against 12 is one question of 16, a tie in this sample, not a lead; the clear results are that the top 3 rewards big chunks only because they cost more, and that two cuts lose a quarter of the answers when the cost is held fixed. Overlap did not help: the windows found 9 against the 12 of the 120-word paragraphs. The last four lines are the misses of the 120-word chunks: the question, the rank of the first chunk that holds a phrase of the answer (22, 7, 11 and 55), the tokens spent when it is reached (2,729, 936, 1,445 and 7,171), and `True` where the best chunk is from the right lesson, which it is in all four. The search finds the lesson and not the paragraph, as in lesson MLE9. A bigger budget would not fix the last one, whose answer is the 55th chunk: that is a ranking problem for another method, not a chunk size.
+
+In symbols, the count the lesson uses for the top 3 is $$\text{hits@}3 = \sum_{q} \mathbf{1}\bigl[\text{a phrase of the answer is in one of the 3 best chunks of } q\bigr]$$, out of 16 questions. Under a budget, for question $$q$$ the chunks are taken in order of score and the cell keeps the largest number $$m$$ of them whose tokens $$t_{(1)}, t_{(2)}, \dots$$ stay within the budget,
+
+$$
+m_q = \max\Bigl\{ m : \sum_{j=1}^{m} t_{(j)} \le 400 \Bigr\}
+$$
+
+and stops at the first chunk that would go over (`break`, it does not skip to a smaller one). The answer counts when a phrase is in those $$m_q$$ chunks. With the 40-word chunks of 51 tokens on average, $$7 \times 51 = 357 \le 400$$ and $$8 \times 51 = 408 > 400$$, so about seven are taken, the figure given above; the 373 printed is the mean over the 16 questions of the tokens of the chunks taken.
 
 <Aside type="tip" title="Remember">
 

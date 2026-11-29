@@ -6,7 +6,7 @@ description: Build a TF-IDF text classifier, extract named entities and find top
 stage: ml-engineer
 order: 230
 level: advanced
-duration: 80
+duration: 85
 objectives:
   - Compute TF-IDF by hand, check it against scikit-learn and read what a linear text classifier learns
   - Extract named entities with a small spaCy model and score them against a list a reader wrote first
@@ -79,7 +79,7 @@ Classic text tools turn words into counts and counts into things you can read, w
 
 ## Learn by doing
 
-About 80 minutes, 4 new ideas: TF-IDF weights, a classifier read through its weights, entities scored against a reader's list, topics. The setup cells read the corpus of lesson MLE7 (eight SQL lessons, 220 paragraphs, 7,548 words; if a download stops with a message about 429, too many requests, wait a minute and run the cell again; a clone of the repository can be used instead, and its copy of the lessons may differ slightly from the tag), its 16 questions and its split (165 and 55 paragraphs, seed 2026), and load the small English pipeline `en_core_web_sm` of spaCy. Everything runs on two CPU threads, the size of a free Colab CPU, and no cell takes more than about 10 seconds once the models are downloaded.
+About 85 minutes, 4 new ideas: TF-IDF weights, a classifier read through its weights, entities scored against a reader's list, topics. The setup cells read the corpus of lesson MLE7 (eight SQL lessons, 220 paragraphs, 7,548 words; if a download stops with a message about 429, too many requests, wait a minute and run the cell again; a clone of the repository can be used instead, and its copy of the lessons may differ slightly from the tag), its 16 questions and its split (165 and 55 paragraphs, seed 2026), and load the small English pipeline `en_core_web_sm` of spaCy. Everything runs on two CPU threads, the size of a free Colab CPU, and no cell takes more than about 10 seconds once the models are downloaded.
 
 <OpenInColab />
 
@@ -133,6 +133,14 @@ True
 
 *Why:* The three sentences hold 15 different words (the one-letter `a` is not a word for scikit-learn's default). `cte` and `one` occur in 2 of the 3 documents, so their idf is 1.288; `name` and `every` occur in 1, idf 1.693. In the first sentence five words occur once in the document and in no other document, and weigh 0.403 each; `cte` and `one` weigh 0.307, less because a rarer word counts for more. The last line is `True`: the hand count and the library agree to 1e-12. TF-IDF is arithmetic you can do on paper.
 
+In symbols, with the defaults that `TfidfVectorizer()` and the by-hand cell use (smoothed idf, the raw count as the term frequency, rows scaled to length 1 by the L2 norm), the weight of word $$t$$ in document $$d$$ is
+
+$$
+x_{d,t} = \frac{\text{tf}(t, d) \times \text{idf}(t)}{\sqrt{\sum_{s} \bigl(\text{tf}(s, d) \times \text{idf}(s)\bigr)^{2}}}
+$$
+
+where $$\text{tf}(t, d)$$ is how many times $$t$$ occurs in $$d$$, $$\text{idf}(t)$$ is the formula of the idea and the sum in the denominator runs over every word $$s$$ of the vocabulary: it is the length of the row before scaling. With $$n = 3$$ documents, a word in 1 document has $$\text{idf} = \ln(4/2) + 1 = 1.693$$ and a word in 2 documents has $$\ln(4/3) + 1 = 1.288$$, as printed. The first sentence holds 5 words of the first kind and 2 of the second, each once, so the length is $$\sqrt{5 \times 1.693^{2} + 2 \times 1.288^{2}} = 4.20$$, and `name` weighs $$1.693 / 4.20 = 0.403$$ and `cte` $$1.288 / 4.20 = 0.307$$.
+
 ### 2. A linear classifier you can read
 
 **Idea.** The head of lesson MLE7 is a logistic regression on TF-IDF columns. It keeps one weight for each term and each lesson, and a paragraph's score for a lesson is the sum of the weights of its terms times their TF-IDF values. So the terms with the highest weight for a lesson are the evidence the model uses, and its mistakes can be read against the text. A <Term id="glossary-baseline">baseline</Term> is also priced: seconds, and numbers to keep.
@@ -175,6 +183,14 @@ case-expressions ['case', '50', 'else', 'prices', 'premium']
 </details>
 
 *Why:* The first line is the number of terms (words and pairs of words) learned from 165 paragraphs, the `C` the cross-validation picked, the score on the 55 held-out paragraphs and the questions: 0.691 and 15 of 16, as in lesson MLE7. `C` is 100, the top of the grid, so a larger one might do better; it was not tried. Only `case-expressions` is headed by the name of its idea (`case`, `else`). `ctes` is headed by `step`, `harbor`, `daily` and `the chain`, the words of the cafe stories that lesson tells, and `window-functions` by `beside`, `14` and `14 rows`. The model learned the examples of each lesson, which names a new paragraph of the same lessons and would not recognize a paragraph about the same idea written for another course. The 17 wrong paragraphs have a median of 22 words and the right ones 31: short paragraphs give a model fewer words to count. That is one split of 55 paragraphs, a hint to check, not a finding.
+
+In symbols, the baseline of this unit changes one thing in the TF-IDF of unit 1: `sublinear_tf=True` replaces the count by $$1 + \ln(\text{count})$$, so a word that occurs 3 times in a paragraph counts $$1 + \ln 3 = 2.10$$ and not 3 (the formula, not a number of the run); the idf, now from the 165 training paragraphs, and the L2 scaling are the same, and the terms are words and pairs of words. The logistic regression then gives each of the 8 lessons $$k$$ a score from the TF-IDF values $$x_t$$ of a paragraph, and turns the scores into chances with the softmax:
+
+$$
+z_k = b_k + \sum_{t} w_{k,t}\, x_t, \qquad p_k = \frac{e^{z_k}}{\sum_{m=1}^{8} e^{z_m}}
+$$
+
+where $$w_{k,t}$$ is the weight of term $$t$$ for lesson $$k$$ (the rows of `coef_` that the cell reads for the strongest terms) and $$b_k$$ is the lesson's intercept, which the sentence above leaves out. The predicted lesson is the one with the largest $$z_k$$. With 4,284 terms and 8 lessons the model keeps $$4{,}284 \times 8 = 34{,}272$$ weights and 8 intercepts. `C` is the strength of the fit against the size of the weights: scikit-learn minimizes $$\tfrac{1}{2} \lVert w \rVert^{2} + C \times (\text{the sum of the losses of the training paragraphs})$$, so at $$C = 100$$, the value picked, the size of the weights counts $$1/100$$ as much as the losses do.
 
 **Try it:** price the baseline beside the encoder of lesson MLE7: time turning the paragraphs into numbers with TF-IDF and with the encoder, then fitting a logistic regression on each, each as the median of three timings.
 
@@ -290,6 +306,14 @@ extra [(0, '4.75', 'MONEY'), (1, '1042', 'DATE'), (1, '12.50', 'MONEY'), (3, '3.
 
 *Why:* The first line is the entities the reader wrote (27), the entities the model reports for the five labels (27), the ones that match exactly (20), and the share of the reported that are right and the share of the 27 found, 0.741 each. Six of the seven misses are amounts: the model's span is `4.75`, not `$4.75`, because it leaves the dollar sign outside, so an exact match fails although the amount is found. Two other differences are real: `1042`, the order number, is tagged a DATE, as a year would be, and Berkeley in the note about James Carter is tagged an organization, not a place. The fourth line compares the amounts without the sign: 26 of 27 right (0.963), missing only that Berkeley. So on clean sentences the small model is strong, and whether the dollar sign counts is a decision for the program that reads the entity, which must add it back. The last three lines are the 220 paragraphs it never saw: 891 entities, 444 of them CARDINAL (numbers such as order numbers), and 83 words from a list of SQL words, `NULL` 45 times, `SQL` 13, `GROUP BY` 8, `CTE` 5, all tagged ORG: 83 of the 137 organizations in the corpus, 61 percent, are SQL words in capitals. A tagger reports what looks like its training text; a count of its entities on text from another field is a count of its mistakes as much as of its finds.
 
+In symbols, the two shares of the first line are the *precision* and the *recall* of the tagger, with an entity counted as a match only when its note, its text and its label all agree (the cell's `gold`, `got` and `hit` sets):
+
+$$
+\text{precision} = \frac{|\text{hit}|}{|\text{got}|}, \qquad \text{recall} = \frac{|\text{hit}|}{|\text{gold}|}
+$$
+
+where $$|\text{gold}|$$ is the number of entities the reader wrote, $$|\text{got}|$$ the number the model reports for the five labels and $$|\text{hit}|$$ the number found in both. Here $$20/27 = 0.741$$ for each, because the model also reports 27; with the dollar sign dropped from both sides, $$26/27 = 0.963$$. The share of the organizations that are SQL words is the same kind of fraction, $$83/137 = 0.61$$ (61 percent).
+
 ### 4. Topics, and what a topic is not
 
 **Idea.** *Non-negative matrix factorization* (NMF) splits a table of non-negative numbers into two smaller ones whose product approximates it; scikit-learn's page says this can be used for topic extraction. Here the table is the TF-IDF of the 220 paragraphs (paragraphs by words) with the commonest and the rarest words dropped. One factor is 8 *topics*, each a set of word weights; the other says how much of each topic a paragraph holds. Nobody tells the method which lesson a paragraph came from. A paragraph is given the topic it holds most of, and each topic is described by its five heaviest words and by the lesson most of its paragraphs come from.
@@ -331,6 +355,14 @@ print(matching, "of", len(texts), round(matching / len(texts), 3))
 </details>
 
 *Why:* Each line is the topic number, its five heaviest words, its number of paragraphs, the lesson most of them come from and that lesson's share. Only topic 4, about dates, is mostly one lesson (0.76); the other seven are between 0.23 and 0.50. Topics 0 and 2 are built from the way the lessons are written, `expected`, `columns`, `rows` and `try`, `run`, `steps`, `idea`, not from a subject. Left join heads two topics and group by heads two, and window functions and case expressions head none. In all 85 of the 220 paragraphs, 0.386, sit in the topic that matches their own lesson. A topic is a set of words that tend to occur together, which is sometimes a subject, sometimes a writing habit, and never a label.
+
+In symbols, NMF looks for two tables of non-negative numbers, $$W$$ (paragraphs by topics, `mix` in the cell) and $$H$$ (topics by words, `components_`), whose product is close to the TF-IDF table $$X$$ (paragraphs by words):
+
+$$
+X \approx W H, \qquad \min_{W \ge 0,\ H \ge 0}\ \tfrac{1}{2} \sum_{i,j} \bigl(X_{ij} - (WH)_{ij}\bigr)^{2}
+$$
+
+where the sum is the squared Frobenius distance that scikit-learn minimizes by default. Here $$X$$ has 220 rows and $$W$$ has 220 rows and 8 columns; the cell printed no loss and no count of words, so the width of $$X$$ and the size of the error are not known from the run. The topic of paragraph $$i$$ is the column with its largest weight, $$\arg\max_k W_{ik}$$ (`strongest`). The score at the end adds, over the 8 topics, the number of paragraphs that come from the topic's leading lesson, and divides by 220. Topic 4 has 25 paragraphs and 0.76 of them are dates-and-time, which is 19; the eight such counts add up to the printed $$85 / 220 = 0.386$$.
 
 <Aside type="tip" title="Remember">
 

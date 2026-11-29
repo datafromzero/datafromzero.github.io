@@ -6,7 +6,7 @@ description: Build attention, multi-head attention and one transformer block fro
 stage: ml-engineer
 order: 210
 level: advanced
-duration: 80
+duration: 90
 objectives:
   - Compute scaled dot-product attention by hand on three tokens, and say why the scores are divided by the square root of the key size
   - Build multi-head attention and check it against `torch.nn.MultiheadAttention`
@@ -75,7 +75,7 @@ Attention scores every token against every other, turns each token's scores into
 
 ## Learn by doing
 
-About 80 minutes, 4 new ideas: scaled dot-product attention, heads checked against the library, position and the mask, one trained block. The setup cells import NumPy and PyTorch and hold the three tokens above with three small matrices that turn each vector into a *query*, a *key* and a *value* of 2 numbers. No data and no download are needed; the notebook takes about 20 seconds on one CPU thread (not timed on Colab).
+About 90 minutes, 4 new ideas: scaled dot-product attention, heads checked against the library, position and the mask, one trained block. The setup cells import NumPy and PyTorch and hold the three tokens above with three small matrices that turn each vector into a *query*, a *key* and a *value* of 2 numbers. No data and no download are needed; the notebook takes about 20 seconds on one CPU thread (not timed on Colab).
 
 <OpenInColab />
 
@@ -134,6 +134,14 @@ print(out)
 
 *Why:* The rows are the tokens in the order iced, oat, latte; the columns are the tokens they look at. For `latte` the query is (1, 2) and the keys are (0, 2), (3, 1) and (2, 2). The dot products are 4, 5 and 6, and dividing by the square root of 2 gives 2.828, 3.536 and 4.243, the third row of the scores. The softmax takes e to the power of each, 16.9, 34.3 and 69.6, and divides by their sum, 120.8: the weights 0.140, 0.284 and 0.576. So `latte` looks mostly at itself, then at `oat`. `iced` ignores itself (0.011) and puts four fifths of its weight on `oat`. The output of `latte` is its weights times the rows of `V`: 0.140 x (2, 1) + 0.284 x (0, 2) + 0.576 x (1, 1) = (0.856, 1.284).
 
+In symbols, one row of the formula above, the row of token $$i$$, is
+
+$$
+s_{ij} = \frac{q_i \cdot k_j}{\sqrt{d_k}}, \qquad a_{ij} = \frac{e^{s_{ij}}}{\sum_{m} e^{s_{im}}}, \qquad \text{out}_i = \sum_{j} a_{ij}\, v_j
+$$
+
+where $$q_i$$, $$k_j$$ and $$v_j$$ are the query of token $$i$$, and the key and value of token $$j$$, $$s_{ij}$$ is the score, $$a_{ij}$$ the weight and the sum over $$m$$ runs over all the tokens. For `latte` looking at itself, $$s = 6/\sqrt{2} = 4.243$$ and $$a = 69.6 / (16.9 + 34.3 + 69.6) = 0.576$$. The code does the same in `scores`, `softmax` and `weights @ V`; it subtracts the row maximum inside `softmax`, which divides the top and the bottom of $$a_{ij}$$ by the same number and so changes no weight.
+
 **Idea.** Why divide by the square root of `d_k`? The paper explains it in its footnote 4 and its section 3.2.1, in terms of how large the dot products of random vectors get as `d_k` grows. The next cell measures it.
 
 **Try it:** for `d_k` of 4, 64 and 1024, take 2,000 pairs of random vectors and print the spread of their dot products. Then softmax 8 random keys against one query with and without the division, and print the largest weight of each.
@@ -163,6 +171,14 @@ for d_k in [4, 64, 1024]:
 </details>
 
 *Why:* The columns are `d_k`, the spread (standard deviation) of the dot products, and the largest weight without and with the division. The paper's footnote 4 assumes the numbers of a query and a key are independent, with mean 0 and variance 1; then their dot product has mean 0 and variance `d_k`. The spread, 1.99, 7.93 and 32.16, is about the square root of `d_k` (2, 8 and 32). The paper suspects that large scores push the softmax into a region where it has extremely small gradients, and the division counters that. Without the division the largest of 8 weights goes from 0.387 to 0.514 to 0.992: at 1,024 one key takes almost everything, and a softmax that saturated has almost no slope left for the other seven. With it the largest weight stays between 0.236 and 0.337. These are random draws of one seed (2026).
+
+In symbols, the footnote's argument is that for a query $$q$$ and a key $$k$$ of $$d_k$$ numbers each, drawn independently with mean 0 and variance 1, every product $$q_m k_m$$ has mean 0 and variance 1, and the variances of independent terms add:
+
+$$
+\text{Var}(q \cdot k) = \sum_{m=1}^{d_k} \text{Var}(q_m k_m) = d_k, \qquad \text{so} \qquad \text{Var}\left(\frac{q \cdot k}{\sqrt{d_k}}\right) = \frac{d_k}{d_k} = 1
+$$
+
+The cell draws its numbers from a standard normal distribution, so its vectors meet the assumption exactly. The spread of the dot products is the square root of $$d_k$$: 2, 8 and 32 against the 1.99, 7.93 and 32.16 measured; after the division it is about 1 for every $$d_k$$.
 
 ### 2. Heads, checked against the library
 
@@ -237,6 +253,14 @@ False
 
 *Why:* The first line is the shape of our output, 2 tickets of 5 tokens of 8 numbers, and of our weights, a 5 by 5 table for each of the 2 heads of each ticket. The second says both agree within 1e-6 (`allclose` also allows a relative tolerance of 1e-5 by default). The third gives the largest difference of the outputs and of the weights, here 0 for both; another machine or library version may leave a difference in the last digits, because the two compute in a different order. Each holds 288 numbers: four layers of 8 x 8 weights and 8 biases. The library keeps the three input matrices stacked in one tensor of 24 rows, `in_proj_weight`, which is why the code concatenates ours. The `False` is the broken layer, divided by the square root of 8 instead of 4: close, and caught, so the check can fail. The last two lines are the first token's weights in head 0 and head 1, 0.232, 0.194, 0.241, 0.183, 0.150 and 0.292, 0.178, 0.307, 0.127, 0.096. Nothing has trained the heads, so they differ only because their numbers began at random; training is what makes heads look at different things.
 
+In symbols, the class computes, for each head $$i$$ of $$h$$,
+
+$$
+\text{head}_i = \text{softmax}\left(\frac{Q_i K_i^{\top}}{\sqrt{d_h}}\right) V_i, \qquad \text{out} = \text{Concat}(\text{head}_1, \dots, \text{head}_h)\, W^{O} + b^{O}
+$$
+
+where $$Q_i$$, $$K_i$$ and $$V_i$$ are the $$i$$-th slice of $$d_h$$ columns of the results of the query, key and value layers (the reshape and transpose of the code), `Concat` puts the head results side by side (the second reshape), and $$W^{O}$$ and $$b^{O}$$ are the numbers of the output layer. A head divides by $$\sqrt{d_h}$$, its own size, not by the square root of `d_model`. Here $$d_h = 8/2 = 4$$, so the division is by 2, and the broken layer, which divides by $$\sqrt{8} \approx 2.83$$, shrinks every score by a factor $$\sqrt{2} \approx 1.41$$ too much: a small error, and the check still caught it. The four layers each hold $$d_{\text{model}}^2 + d_{\text{model}} = 72$$ numbers, and four of them make the printed $$4 \times 72 = 288$$.
+
 ### 3. Position and the mask
 
 **Idea.** Attention scores pairs of tokens and never asks where a token sits. The paper (section 3.5) says a model with no recurrence and no convolution must be given the position of the tokens, and adds *positional encodings* to the embeddings: vectors of the same length, built from sines and cosines of different frequencies,
@@ -287,6 +311,8 @@ True False
 
 *Why:* The rows are places 0, 1 and 2: sines on the even numbers, cosines on the odd ones, changing fast at the left of a row and slowly at the right (place 1 gives 0.841 at the first number and 0.001 at the seventh), so each place has its own pattern. The last line has two answers. Without positions the shuffled outputs are exactly the shuffled rows (`True`): attention treats its input as a set, and the layer cannot tell the order. With positions added to the tokens in their places they are not (`False`): the same tokens in another order get different outputs.
 
+With $$d_{model} = 8$$ the code's `freq` is $$1/10000^{2i/8}$$ for the pairs $$i = 0, 1, 2, 3$$, that is 1, 0.1, 0.01 and 0.001, and the formula gives the printed numbers. At place 1 the first pair is $$\sin(1/10000^{0}) = \sin 1 = 0.841$$ and $$\cos 1 = 0.540$$; the fourth pair, the seventh and eighth numbers, has $$10000^{6/8} = 1000$$, so $$\sin(1/1000) = 0.001$$ and $$\cos(1/1000) = 1.000$$. At place 2 the first pair is $$\sin 2 = 0.909$$ and $$\cos 2 = -0.416$$.
+
 **Idea.** The second need runs the other way. A model that writes text one token at a time must not let the token at place `i` see the tokens after it. The paper (section 3.2.3) sets the scores of the forbidden pairs to minus infinity before the softmax: a *causal mask*.
 
 **Try it:** build the mask for 5 tokens and print the weights the third token gives in head 0. Change the last token of each ticket and ask whether the outputs of the other four change, with the mask and without. Last, compare our masked output with the library's.
@@ -322,9 +348,23 @@ True 6e-08
 
 *Why:* The first line is the third token's weights over the five: 0.244, 0.208 and 0.548 for tokens one to three, and exactly 0 for the fourth and fifth, because a score of minus infinity becomes a weight of 0 after the softmax. The second line is two answers about the earlier four outputs after the last token changed: with the mask they are unchanged (`True`), because no earlier token can look at the last one; without it they change (`False`). The third line says our masked layer equals the library's within 1e-6, and that its largest difference is 6e-8. Its boolean `attn_mask` has a True where a pair is *not* allowed to attend, the opposite of our `allowed`, so the code passes `~allowed`.
 
+In symbols, the mask is added to the scores before the softmax, one row $$i$$ at a time:
+
+$$
+a_{ij} = \frac{e^{s_{ij} + M_{ij}}}{\sum_{m} e^{s_{im} + M_{im}}}, \qquad M_{ij} = \begin{cases} 0 & j \le i \\ -\infty & j > i \end{cases}
+$$
+
+where $$s_{ij}$$ is the score of unit 1, and $$e^{-\infty} = 0$$ takes the forbidden pairs out of both the top and the sum at the bottom, so the allowed weights of a row still add up to 1. For the third token, $$i = 3$$, the weights over the first three places are 0.244, 0.208 and 0.548, which add up to 1.000, and the other two are 0. The code does this with `masked_fill(~allowed, float("-inf"))`, which sets the score itself to minus infinity instead of adding it, with the same result. A mask applied after the softmax would zero the forbidden weights but leave the forbidden scores inside the sum at the bottom, which is the trap named in the Remember box.
+
 ### 4. One transformer block, trained
 
-**Idea.** A block (section 3.1) is two sub-layers: attention, then a small feed-forward network (two linear layers with a ReLU between, section 3.3), each wrapped as `LayerNorm(x + Sublayer(x))`. Adding the input back is the *residual connection*; layer norm rescales each token's vector to mean 0 and spread 1, with a learned scale and shift.
+**Idea.** A block (section 3.1) is two sub-layers: attention, then a small feed-forward network (two linear layers with a ReLU between, section 3.3), each wrapped as `LayerNorm(x + Sublayer(x))`. Adding the input back is the *residual connection*; layer norm rescales each token's vector to mean 0 and spread 1, with a learned scale and shift. In symbols, for the vector $$v$$ of one token, the layer norm of PyTorch computes
+
+$$
+\text{LayerNorm}(v) = \gamma \odot \frac{v - \mu}{\sqrt{\sigma^{2} + \epsilon}} + \beta
+$$
+
+where $$\mu$$ and $$\sigma^{2}$$ are the mean and the variance of the $$d_{\text{model}}$$ numbers of $$v$$ (the variance divides by $$d_{\text{model}}$$, not by one less), $$\epsilon$$ is 0.00001 by default, which keeps the division safe when the variance is 0, $$\gamma$$ and $$\beta$$ are the learned scale and shift, one number for each place of the vector, and $$\odot$$ multiplies place by place. The feed-forward network is $$\text{FF}(x) = \max(0,\, x W_1 + b_1) W_2 + b_2$$, the paper's equation 2. No run printed a layer-normed vector, so this formula comes without a worked number.
 
 ```python
 class Block(nn.Module):
@@ -421,6 +461,14 @@ no positions 0.38 1.283 [0.38, 0.37, 0.38, 0.39, 0.38, 0.38]
 </details>
 
 *Why:* The first line is the best accuracy any order-blind rule can reach on these tickets: 0.384. The model with positions gets an accuracy that rounds to 1.0 (nearly all of the 2,000 x 6 answers right; a last loss that rounds to 0.0). The model without positions gets 0.38, at every place alike (0.37 to 0.39), and its last loss is 1.283: it learned the best order-blind rule and no more. The one difference is the position vectors. The ticket is (6, 6, 0, 4, 0, 2); the next line gives, for each head, the place looked at most from places 0 to 5: 5, 4, 3, 2, 1, 0 in both heads. Each place looks at its mirror, as the task needs: attention learned a lookup by position. Place 0 puts 0.64 of its mean weight on place 5 and 0.34 on place 4. This is one ticket and one trained model; another seed or PyTorch can move a last digit.
+
+In symbols, the loss of a step is the cross-entropy of lesson MLE20 averaged over every place of every ticket of the batch, $$B = 64$$ tickets of $$T = 6$$ places:
+
+$$
+L = -\frac{1}{B\,T} \sum_{b=1}^{B} \sum_{t=1}^{T} \ln p_{b,t}(y_{b,t})
+$$
+
+where $$p_{b,t}(y_{b,t})$$ is the chance the model gives to the right item at place $$t$$ of ticket $$b$$ (the softmax of the 8 scores). A model that gave all 8 items the same chance would have $$L = -\ln(1/8) \approx 2.079$$ (the value of the formula, not a printed number); the model without positions ends at 1.283 and the one with positions at about 0.0. The best order-blind guess is the same kind of arithmetic. At each place the right item is one of the other five tokens of the ticket, equally likely to be any of them, so guessing the item that occurs most often among those five is right with chance $$c_{\max}/5$$, where $$c_{\max}$$ is the largest count; the code averages that over the 2,000 tickets and 6 places to get the printed 0.384 (an expected accuracy, not a score of that rule on the tickets).
 
 <Aside type="tip" title="Remember">
 

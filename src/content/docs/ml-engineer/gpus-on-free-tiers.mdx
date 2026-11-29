@@ -6,7 +6,7 @@ description: 'Train on a free GPU without losing work: sessions, quotas, checkpo
 stage: ml-engineer
 order: 270
 level: advanced
-duration: 70
+duration: 75
 objectives:
   - Read what Colab and Kaggle publish about their free sessions and check what a session gave you
   - Time the same training loop on a CPU or a GPU without fooling yourself
@@ -92,7 +92,7 @@ A free GPU is a borrowed machine with limits: ask it what it has, time a loop wi
 
 ## Learn by doing
 
-About 70 minutes, 4 new ideas: what a session gives and how to time a loop, memory and batch size, mixed precision, a checkpoint that continues exactly. The notebook runs on a CPU runtime or a GPU runtime, and the cells choose the device. Every number printed in this lesson is from a CPU run on a 4-core machine with two threads. No GPU was available for it, so no GPU number appears: where a GPU changes a result, the lesson says so and shows the line that would measure it. The setup cells downloaded Fashion-MNIST (about 30 MB), made the 10,000 pictures `Xf` to learn from and 5,000 `Xv` to check with, and defined the small convolutional network `make_cnn` (5,258 numbers), a wider one `make_wide` (110,986 numbers) and `fit`, which trains for a number of epochs.
+About 75 minutes, 4 new ideas: what a session gives and how to time a loop, memory and batch size, mixed precision, a checkpoint that continues exactly. The notebook runs on a CPU runtime or a GPU runtime, and the cells choose the device. Every number printed in this lesson is from a CPU run on a 4-core machine with two threads. No GPU was available for it, so no GPU number appears: where a GPU changes a result, the lesson says so and shows the line that would measure it. The setup cells downloaded Fashion-MNIST (about 30 MB), made the 10,000 pictures `Xf` to learn from and 5,000 `Xv` to check with, and defined the small convolutional network `make_cnn` (5,258 numbers), a wider one `make_wide` (110,986 numbers) and `fit`, which trains for a number of epochs.
 
 <OpenInColab />
 
@@ -147,6 +147,14 @@ print({batch: round(seconds, 2) for batch, seconds in timings.items()}, round(ti
 </details>
 
 *Why:* The first line is what this session has: a CPU, 2 threads of the 4 cores, 16.5 GB of memory. On a GPU runtime the same cell would add the name of the GPU and its memory, `gpu` and `gpu_gb`, and `DEVICE` would read `cuda`; it was not run on one. The second line is the seconds of one epoch: 0.87 with batches of 32, 0.41 with 128 and 0.66 with 512, and the last number is the epoch at 32 over the epoch at 512, 1.3. Batches of 32 were the slowest in every recorded run of this cell, 0.84 to 0.96 seconds in four runs; batches of 128 and 512 took 0.41 to 0.64 and 0.40 to 0.70 seconds, and which was shorter changed from run to run, on a machine that other jobs were using. The four runs are listed in the review file of this lesson. One timing is not a measurement, which is why the cell takes the median of three, and even that moves. What this CPU supports is only that very small batches cost more per epoch. A likely reason, not tested here, is that each step has a cost that does not depend on its batch, so 32 takes the most steps. Nothing here says how much faster a GPU would be: that depends on the card and the network, and a network of 5,258 numbers on 28 by 28 pictures is small for a GPU. The same harness answers it on a GPU runtime: `sync()` makes the clock wait for the device.
+
+In symbols, the last number printed is a ratio of two timings, $$t_{32} / t_{512} = 0.87 / 0.66 = 1.3$$ (to one decimal; the cell divides the unrounded medians), and the speed-up of one machine over another for the same loop is the same kind of ratio,
+
+$$
+\text{speed-up} = \frac{t_{\text{CPU}}}{t_{\text{GPU}}}
+$$
+
+with both times taken for the same epochs of the same network after one epoch of warm-up and with the device waited for. A value above 1 means the GPU was faster. This lesson recorded no GPU time, so it states no speed-up: the formula is what the harness would give on a GPU runtime.
 
 ### 2. Memory, and a batch that does not fit
 
@@ -210,6 +218,20 @@ True
 
 *Why:* The network learns 110,986 numbers, so its state with Adam is 1.78 MB: small, and the same for any batch. What the forward pass saves is 37.6 MB for 64 pictures, 74.8 for 128 and 149.3 for 256, doubling each time, so it is the batch that fills the memory of a network like this one, not its numbers. The hook counts each tensor each time it is saved and leaves out the network's own numbers, so it is a size of the effect, not the figure `nvidia-smi` would show; PyTorch's page adds that its caching allocator keeps unused memory, which `nvidia-smi` counts as used. The last line is `True`: the four parts and the whole batch differ by less than 1e-6 in every number. A batch of 256 as four of 64 needs a quarter of the saved memory (37.6 against 149.3 MB) and makes the same update.
 
+In symbols, for a network of $$N$$ numbers trained with Adam, each held as a 32-bit float of 4 bytes, the state is the number, its gradient and Adam's two running averages:
+
+$$
+\text{state} = N \times (1 + 1 + 2) \times 4 \ \text{bytes} = 16\,N \ \text{bytes}
+$$
+
+so for the wide network $$16 \times 110{,}986 = 1{,}775{,}776$$ bytes, the 1.78 MB printed (the code counts a megabyte as $$10^{6}$$ bytes). The numbers alone, without their gradients and averages, are $$N \times 4$$ bytes in `float32`, and half of that in a 16-bit type. What the forward pass saves grows with the batch $$B$$, close to a straight line $$M(B) \approx a + b\,B$$: from the printed 37.6, 74.8 and 149.3 MB each picture adds about 0.58 MB, and the three values are not exactly in proportion (twice 37.6 is 75.2, against 74.8), so the line has a small constant part. The accumulation check is an identity. The loss of a batch is the mean of the losses $$\ell_i$$ of its pictures, and a mean of 256 values is the mean of the means of four equal parts, so the gradient is too:
+
+$$
+\nabla \left( \frac{1}{256} \sum_{i=1}^{256} \ell_i \right) = \frac{1}{4} \sum_{m=1}^{4} \nabla \left( \frac{1}{64} \sum_{i \in \text{part } m} \ell_i \right)
+$$
+
+The `scale=0.25` of the code is the $$1/4$$, and `.grad` adds up the four gradients before the update. The identity needs equal parts and a loss that is a mean of the pictures, as `F.cross_entropy` gives by default; the printed `True` is that it held to within 1e-6.
+
 ### 3. Mixed precision
 
 **Idea.** *Mixed precision* runs the operations that tolerate it in a 16-bit float and keeps the rest in 32 bits. The PyTorch page says that some operations, like linear layers and convolutions, are much faster in the lower precision, and others, like reductions, often need the range of `float32`. There are two 16-bit types. `float16` has a small range and, on a GPU, is used with a gradient scaler: PyTorch's examples say gradient scaling improves convergence by minimizing gradient underflow. `bfloat16` has the range of `float32` with fewer digits, and on a CPU the page says it uses only `torch.autocast`. The first cell shows why `float16` needs the scaler.
@@ -246,6 +268,14 @@ bf16 0.819 1.8 s
 </details>
 
 *Why:* The first line is the largest value of `float16`, 65,504, its smallest ordinary value, 6.1e-05, and the largest value of `bfloat16`, 3.4e38, the range of `float32`. In the second line the gradient of 1e-8 becomes 0.0 in `float16`: it is smaller than the type can hold, so that gradient is lost. Multiplied by 1024 it becomes 1.025e-05, which `float16` holds (below its smallest ordinary value, so with fewer digits), and divided by 1024 again it is 1.0012e-08, close to the 1e-8 it started as but not equal. That is what a gradient scaler does to the loss. In the training lines `float32` reached an accuracy of 0.82 in 2.0 seconds and `bfloat16` 0.819 in 1.8: the same to within 0.001. `bfloat16` is not reliably faster: in four recorded full runs it took 0.2 to 0.3 seconds less in three and 0.4 more in the first (2.0 and 2.4 seconds), on a shared machine; the runs are listed in the review file. The PyTorch page says that some operations, convolutions among them, are much faster in lower precision; on this CPU, with this small network, the gain, when there was one, was about 10 to 15 percent of the time. Whether it shows on a GPU was not run.
+
+In symbols, the scaling of the second line is, for a gradient $$g$$ and a scale $$S$$ (1024 in the cell),
+
+$$
+g \ \longrightarrow\ S\,g \ \longrightarrow\ \text{stored in } \texttt{float16} \ \longrightarrow\ \frac{\text{that value}}{S}
+$$
+
+The first step lifts a value out of the range that rounds to 0: $$10^{-8} \times 1024 = 1.024 \times 10^{-5}$$ is stored as 1.0252e-05, and the last step gives $$1.0252 \times 10^{-5} / 1024 = 1.0012 \times 10^{-8}$$. The gap from $$10^{-8}$$ is $$0.12$$ percent, the rounding of a number below the smallest ordinary value of `float16`, which keeps fewer digits. The time saved by `bfloat16` is a ratio like the others: $$(2.0 - 1.8)/2.0 = 0.10$$ in the run shown, the 10 percent of the text, and the four recorded runs ranged from about 10 to 15 percent in three of them and a loss in the first.
 
 The recipe for a GPU uses `float16` and a scaler, as the PyTorch examples show. The notebook has it in a given cell that runs only when the session has a GPU; it was not run for this lesson:
 
@@ -321,6 +351,14 @@ torch.set_num_threads(2)
 </details>
 
 *Why:* The checkpoint file is 52.1 kB: the 5,258 numbers and as many momentum values take 42 kB, and the rest is the random state and the file's own structure. The resumed network that loaded the numbers, the optimizer state and the random state is 0.0 from `straight`: not one number differs. The one that loaded only the network's numbers, so that the momentum started again from zero, is 0.0524 away at its largest number. A second run with the same seed on the same machine is 0.0 away. A run with one thread instead of two is 0.0355 away: the seed fixed the random numbers, not the machine. A likely reason, not tested here, is that the sums of a CPU matrix product are added in another order with another number of threads, and floating-point sums depend on their order. So a run log needs the thread count, the device and the library versions as well as the seed.
+
+In symbols, the number printed for each resumed run is the largest difference between a number of the run and the same number of `straight`,
+
+$$
+\Delta = \max_{i} \bigl|\, \theta_i^{\text{straight}} - \theta_i^{\text{resumed}} \,\bigr|
+$$
+
+over the 5,258 numbers $$\theta_i$$ of the network: 0.0 means that no number differs at all, and 0.0524 and 0.0355 are the largest single differences, not averages. The size of the file follows the same counting as unit 2: the network's 5,258 numbers and the momentum value kept for each of them are $$2 \times 5{,}258 \times 4 = 42{,}064$$ bytes, the 42 kB of the text, and what is left of the 52.1 kB is the random state and the file's structure.
 
 The settings the PyTorch notes list for a GPU were not run here. They are `torch.manual_seed`, which seeds all devices, CPU and CUDA; `torch.backends.cudnn.benchmark = False` (so that cuDNN picks its algorithm the same way each time, possibly at a cost in speed); `torch.backends.cudnn.deterministic = True`, which the page says controls only the cuDNN algorithm and not other operations; `torch.use_deterministic_algorithms(True)` (which makes PyTorch use deterministic algorithms where they exist and raise an error for an operation that has none, and also covers the cuDNN behavior); and, for a `DataLoader` with several workers, a `worker_init_fn` and a `generator`. The pages opened for this lesson do not say that `use_deterministic_algorithms(True)` needs a further environment setting on CUDA, and the lesson does not claim it: read the documentation of that function for your version. A GPU run with all of them still need not equal a CPU run. One more detail for GPU checkpoints: the notebook saves and restores `torch.get_rng_state()`, the CPU generator, which is the one that shuffles its batches. The page of `torch.set_rng_state` says it only works for CPU, and the page of `torch.cuda.set_rng_state_all` sets the state of all CUDA devices from one saved state for each, so a GPU run that draws random numbers on the GPU (dropout, for example) must save and restore those states as well.
 

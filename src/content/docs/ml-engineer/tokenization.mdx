@@ -6,7 +6,7 @@ description: Train byte-pair encoding and WordPiece by hand, then see how an ope
 stage: ml-engineer
 order: 220
 level: advanced
-duration: 80
+duration: 85
 objectives:
   - Train byte-pair encoding by hand, merge by merge, and apply the merges to a new word
   - Explain why a byte-level tokenizer never meets an unknown character, and how WordPiece chooses its merges differently
@@ -83,7 +83,7 @@ A tokenizer starts from single characters or bytes and repeatedly glues together
 
 ## Learn by doing
 
-About 80 minutes, 4 new ideas: byte-pair encoding by hand, bytes so that nothing is unknown, WordPiece's other rule, the tokenizer of a real model. The setup cells loaded the tokenizer files of `granite-4.0-1b` (IBM, Apache 2.0; only the tokenizer, no model), read the cafe tables from the release tag `v1.0.0`, and made `CORPUS`: ten cafe words and how often each occurs, 33 words in all. No key is needed, and the notebook computes for about two seconds.
+About 85 minutes, 4 new ideas: byte-pair encoding by hand, bytes so that nothing is unknown, WordPiece's other rule, the tokenizer of a real model. The setup cells loaded the tokenizer files of `granite-4.0-1b` (IBM, Apache 2.0; only the tokenizer, no model), read the cafe tables from the release tag `v1.0.0`, and made `CORPUS`: ten cafe words and how often each occurs, 33 words in all. No key is needed, and the notebook computes for about two seconds.
 
 <OpenInColab />
 
@@ -175,6 +175,14 @@ for step, (pair, count) in enumerate(merges, 1):
 </details>
 
 *Why:* The first line is the four most frequent pairs at the start: `t` + `e` occurs 15 times (8 times in `latte` and `lattes`, 7 in `tea` and `teas`), and `a` + `_` and `e` + `_` tie at 9. The tie rule picked `a` + `_` for step 2. Merges 3 to 5 build `latte` (`a` + `t`, `at` + `te`, `l` + `atte`), 9 makes the word whole with its end mark, and 10 to 12 build `moch`. A merged symbol can merge again, so a few merges write a frequent word as one piece, and a rare word stays in several.
+
+In symbols, the count of a pair $$(a, b)$$ of neighboring symbols, and the pair that one merge picks, are
+
+$$
+\text{count}(a, b) = \sum_{w} n_w \times c_w(a, b), \qquad (a, b)^{*} = \underset{(a,\, b)}{\arg\max}\ \text{count}(a, b)
+$$
+
+where $$w$$ runs over the words of the corpus, $$n_w$$ is how often word $$w$$ occurs and $$c_w(a, b)$$ is how many times $$a$$ is directly followed by $$b$$ in the symbols of $$w$$ as they stand now. Equal counts go to the first pair in alphabetical order: the code takes the smallest `(-count, pair)`. For `t` + `e` at the start, `latte`, `lattes`, `tea` and `teas` each hold the pair once, and they occur 6, 2, 5 and 2 times, so $$6 + 2 + 5 + 2 = 15$$, the first line printed. Each merge adds one symbol to the list, so the size is $$V = |A| + M$$, the starting symbols plus the merges: $$15 + 12 = 27$$ here.
 
 **Try it:** apply the 12 merges, in the order they were learned, to four words: two from the corpus and two that were not in it. A letter the corpus never showed is written `<unk>` (unknown). Print the size of the symbol list (15 starting symbols and 12 merges) beside each.
 
@@ -328,6 +336,14 @@ teacup ['[UNK]'] ['te', 'a', 'c', '<unk>', '<unk>', '_']
 
 *Why:* WordPiece starts with `b` + `##r`, count 3 and score 3 / (3 x 3) = 0.333: `b` and `##r` occur 3 times each, only in `brew`, so they always occur together. BPE's `t` + `e`, count 15, has a low score here because `t` and `e` are both common. Merge 4 of WordPiece is `c` + `##old`, again a pair that never occurs apart. Merges differ, so the pieces differ: `lattes` is `latt`, `##e`, `##s` against BPE's `latte`, `s`, `_`. `teacup` is `[UNK]` as a whole for WordPiece (it has no `##u`), where BPE writes `te`, `a`, `c`, two `<unk>` and the end mark. A tokenizer's list belongs to its algorithm and its text.
 
+In symbols, the score the code gives to a pair $$(a, b)$$ is
+
+$$
+\text{score}(a, b) = \frac{\text{count}(a, b)}{\text{count}(a) \times \text{count}(b)}
+$$
+
+where $$\text{count}(a, b)$$ is the pair count of unit 1 and $$\text{count}(a)$$ and $$\text{count}(b)$$ are how often each symbol occurs in the corpus as it stands now, every word weighted by how often it occurs (the `parts` counter). The first merge is $$3 / (3 \times 3) = 0.333$$. The second, `##l` + `##d`, has count 3, and `##l` occurs 3 times (in `cold`) while `##d` occurs 7 times (`cold` 3 and `iced` 4), so $$3 / (3 \times 7) = 0.143$$, the printed score.
+
 ### 4. The tokenizer of a real model
 
 **Idea.** The tokenizer of `granite-4.0-1b` is the same idea at scale. The first cell prints what its file says: the model type, the number of merges, the two steps that cut a text before the merges, and the rule of the first step, a regular expression.
@@ -367,7 +383,7 @@ for s in ["1015", "10150", "1,015", "$1,234.50", "2026-01-17 08:02:00", "unit_pr
 
 </details>
 
-*Why:* The first line gives 100,352 entries, BPE with 100,000 merges, a regular-expression step and a byte-level step. In the regular expression, `\p{N}{1,3}` reads as "up to three digits in a row", and a number splits in groups of that size from the left: `1015` is `101` and `5`, and `10150` is `101` and `50`, so the same last digit `5` is a different piece in the two. Writing it as `1,015` gives `1`, `,`, `015`: the comma moves the groups, and a model that reads digits through these pieces sees the same quantity in different shapes. The date takes 12 tokens for 19 characters: every number, hyphen and colon is a piece. `unit_price_usd` is cut into `unit`, `_price`, `_us` and `d`: each underscore stays with the piece after it, and the last letter of `usd` is alone. `Latte`, `latte`, `latte` with a space before it, and `LATTE` are all two tokens but four different first pieces (`Lat`, `lat`, `Ġlat`, `LAT`; the byte-level display writes a space as `Ġ`): spelling, case and the space before a word change the pieces. `é` is 2 bytes and one token, because the vocabulary has it; the cup is 3 bytes and 2 tokens: two of its bytes are glued into one piece and the third stands alone.
+*Why:* The first line gives 100,352 entries, BPE with 100,000 merges, a regular-expression step and a byte-level step. In the regular expression, `\p{N}{1,3}` reads as "up to three digits in a row", and a number splits in groups of that size from the left: `1015` is `101` and `5`, and `10150` is `101` and `50`, so the same last digit `5` is a different piece in the two. Writing it as `1,015` gives `1`, `,`, `015`: the comma moves the groups, and a model that reads digits through these pieces sees the same quantity in different shapes. The date takes 12 tokens for 19 characters: every number, hyphen and colon is a piece. `unit_price_usd` is cut into `unit`, `_price`, `_us` and `d`: each underscore stays with the piece after it, and the last letter of `usd` is alone. `Latte`, `latte`, `latte` with a space before it, and `LATTE` are all two tokens but four different first pieces (`Lat`, `lat`, `Ġlat`, `LAT`; the byte-level display writes a space as `Ġ`): spelling, case and the space before a word change the pieces. `é` is 2 bytes and one token, because the vocabulary has it; the cup is 3 bytes and 2 tokens: two of its bytes are glued into one piece and the third stands alone. The size of the list follows the same sum as in unit 1, now with 256 starting symbols: for Granite $$256 + 100{,}000 = 100{,}256$$, and the 100,352 printed is 96 more, entries that the cell did not look at.
 
 **Idea.** A request is priced in tokens (in lesson MLE8, at an assumed $1.00 per million tokens read), and the OpenAI help page gives rules of thumb for English: one token is about 4 characters and about three-quarters of a word, and the page calls them estimates. Whether they fit your text is a measurement.
 
@@ -415,6 +431,14 @@ orders.csv: 82348 characters, 3601 words, 43214 tokens, 1.91 characters a token
 </details>
 
 *Why:* Each line gives the characters, the words, the tokens and the characters for each token. The SQL query is 4.41 characters a token, close to the rule: its words are common and its punctuation is merged into them. The product names are 3.09 and the board names 2.81, because the names are short words and the accents split them. The receipt is 2.34 and `orders.csv`, a file of numbers, dates and commas, is 1.91, less than half of 4: it is 82,348 characters but 43,214 tokens. At $1.00 per million tokens read, 1,000 requests that each carry the file cost $43.21. The price follows the tokens, not the characters. This counts the tokens read only; a reply is priced separately.
+
+In symbols, the number printed at the end of each line is $$\text{characters per token} = \text{characters} / \text{tokens}$$, and the cost of putting a text into many requests is
+
+$$
+\text{cost} = \frac{\text{tokens}}{1{,}000{,}000} \times \text{price per million tokens} \times \text{requests}
+$$
+
+where the price is the assumed $1.00 per million tokens read of lesson MLE8, as in `PRICE_IN`. For the SQL query, $$75 / 17 = 4.41$$ characters a token; for `orders.csv`, $$82{,}348 / 43{,}214 = 1.91$$, and with 43,214 tokens, $$43{,}214 / 1{,}000{,}000 \times 1.00 \times 1000 = 43.21$$ dollars. The words column plays no part in the cost: the file has about 12 tokens for each of its 3,601 words, which is why a word count is a poor price guide for text like this.
 
 <Aside type="tip" title="Remember">
 

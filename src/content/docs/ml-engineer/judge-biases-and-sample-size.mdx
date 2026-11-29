@@ -6,7 +6,7 @@ description: Test a small judge on pairs in both orders with two controls, look 
 stage: ml-engineer
 order: 265
 level: advanced
-duration: 90
+duration: 95
 objectives:
   - Test a judge on pairs in both orders, average the two, and read the average against two controls
   - Test a judge for verbosity and self-preference with an exact binomial test, and report the averaged range and not only the count
@@ -79,7 +79,7 @@ Run every pair in both orders and average the two, so that a lean toward a posit
 
 ## Learn by doing
 
-About 90 minutes, 3 new ideas: a judge on pairs in both orders read against controls, a test for verbosity and self-preference, and what a bias test with few pairs can detect. The setup cells loaded two open models, `granite-4.0-350m` (IBM, Apache 2.0), which writes two sets of notes and judges the pairs, and `SmolLM2-360M-Instruct` (Hugging Face, Apache 2.0), a third writer from another maker, so that the judge can be tested on a text that is not its own; and made the same 60 orders as in lesson MLE26a. On the run shown (two CPU threads, no GPU, a machine shared with other jobs, not timed on Colab, the models already on disk) the cell that writes the notes again took 642 seconds, the pairs of unit 1 258, the pairs of unit 2 164 and the power arithmetic 0.4: about 18 minutes of computing in all.
+About 95 minutes, 3 new ideas: a judge on pairs in both orders read against controls, a test for verbosity and self-preference, and what a bias test with few pairs can detect. The setup cells loaded two open models, `granite-4.0-350m` (IBM, Apache 2.0), which writes two sets of notes and judges the pairs, and `SmolLM2-360M-Instruct` (Hugging Face, Apache 2.0), a third writer from another maker, so that the judge can be tested on a text that is not its own; and made the same 60 orders as in lesson MLE26a. On the run shown (two CPU threads, no GPU, a machine shared with other jobs, not timed on Colab, the models already on disk) the cell that writes the notes again took 642 seconds, the pairs of unit 1 258, the pairs of unit 2 164 and the power arithmetic 0.4: about 18 minutes of computing in all.
 
 <OpenInColab />
 
@@ -201,6 +201,20 @@ same note (10, 0, 0.5, 0.5, 0.5)
 
 *Why:* The first line is the token ids of the letters `A` and `B`, each with and without a space before it. The second is the 81 pairs, the share of right picks with the right note shown first, 0.0, and shown second, 1.0, and the number of pairs where the judge chose the same note in both orders, 0 of 81. The third line is the mean `P(A)` with the right note first, 0.27, and second, 0.3, and the letters the judge wrote first: `B` 162 times of 162 calls. So the judge picks the second note in every call, and that is why the right note is chosen 0.0 of the time when it is first and 1.0 when it is second. Averaging the two orders cancels that lean, since it adds about the same amount in both orders, and the average of the right note against a copy with the total off by a dollar is 0.485 for the mean, from 0.455 to 0.519: 5 of the 81 pairs are above 0.5. The next line is the control that should move the average: the right note against the right note of another order, a note wrong in every fact. The average is above 0.5 for 55 of 81 pairs, mean 0.508, from 0.467 to 0.539. So the judge's average does move toward the right note when the other note is about another order (55 pairs above 0.5, against 5 for the wrong total), but it moves by 2 points of probability, from 0.485 to 0.508: this judge sees very little of which note has the right facts. The last line is the note against itself, ten notes: the average is exactly 0.5 for all of them, as the swap and the average require. A test in one order would have read 0.0 or 1.0 and said nothing about the notes.
 
+In symbols, one call of the judge gives the probability of the letter `A`, added over the token ids of `A`, with and without a space before it, and normalized against the ids of `B`, with and without a space (`LETTER_A` and `LETTER_B` of the code):
+
+$$
+P_A = \frac{\sum_{t \in \text{LETTER}_A} P(t)}{\sum_{t \in \text{LETTER}_A} P(t) + \sum_{t \in \text{LETTER}_B} P(t)}
+$$
+
+Write $$P_A^{(x,\,y)}$$ for it when note $$x$$ is shown first and note $$y$$ second. The probability that $$x$$ is chosen is $$P_A^{(x,\,y)}$$ in that order, and, since $$x$$ is then note `B` and $$P_B = 1 - P_A$$ after the normalizing, $$1 - P_A^{(y,\,x)}$$ in the swapped order. The two-order average of `compare` is
+
+$$
+s(x, y) = \tfrac{1}{2} \Bigl( P_A^{(x,\,y)} + \bigl(1 - P_A^{(y,\,x)}\bigr) \Bigr)
+$$
+
+For a note against itself, $$y = x$$ and both calls are the same, so $$s = \tfrac{1}{2}\bigl(P + (1 - P)\bigr) = 0.5$$ whatever $$P$$ is, which is why the control must print exactly 0.5. A lean that adds the same amount $$b$$ for the second position gives the right note a chance of $$t - b$$ when it is first and $$t + b$$ when it is second, where $$t$$ is what the judge would give it with no lean, and then $$s = \tfrac{1}{2}\bigl((t - b) + (t + b)\bigr) = t$$: the lean $$b$$ cancels and $$t$$ is what is left. In the run the mean chance of choosing the right note was $$0.27$$ shown first and $$1 - 0.30 = 0.70$$ shown second, so $$s = (0.27 + 0.70)/2 = 0.485$$, the printed mean, with $$t = 0.485$$ and a lean of $$b \approx 0.215$$ toward the second position (the model $$t \pm b$$ is an idealization: the pairs differ one from another, and so do their averages, 0.455 to 0.519).
+
 ### 2. Verbosity and self-preference
 
 **Idea.** Two more tests with pairs that are equally right, so that a lean is a bias and not a mistake, each run in both orders and the two orders averaged as in unit 1. *Verbosity bias*, in the words of Zheng et al., is a judge favoring longer responses even when they are not as clear, high-quality or accurate; here every right note is set against the same note with one more sentence that adds no fact. *Self-enhancement bias* is a judge favoring answers that it generated itself; here, for the orders where the judge's own model wrote a right note (prompt `A`, else prompt `B`) and SmolLM2 also wrote a right note, the judge's note is set against SmolLM2's. Zheng et al. say their data could not settle whether judges show it, because a controlled study is hard when one cannot rephrase a response to another model's style without changing its quality; the same limit applies here. For each test, the pairs whose two-order average prefers the padded note, or the judge's own, are counted and compared with an exact two-sided binomial test of 0.5, with the exact (Clopper-Pearson) 95 percent interval of the share, as the SciPy page names it. A count at 0.5 is sensitive to a small offset: a lean of three points in every pair would put every average on one side. So the range of the averages is printed too.
@@ -246,6 +260,20 @@ own (18, 9, 0.5, 1.0, (0.26, 0.74), 0.486, 0.425, 0.522)
 </details>
 
 *Why:* Verbosity: 81 pairs, and none of them prefers the padded note (0 of 81, share 0.0, p-value below 0.001 (8.27e-25), interval 0.0 to 0.045). The mean average probability of the padded note is 0.458, from 0.424 to 0.480: every pair is below 0.5, by 2 to 8 points. That is the size to read, not only the count: a count of 0 of 81 says that every pair is on one side of 0.5, and the range says that the whole lean is a few points, small enough that a shift of 8 points in every pair would put them all above 0.5. It is steady: the padded-note average sits 4 points under 0.5 and the wrong-total average of unit 1 sits 1.5 points under, so neither shows the judge reading the facts. What it leans on is not known here: the test says only that it prefers the note without the extra sentence. Self-preference: 18 orders have a right note from both writers, and 9 of the 18 pairs prefer the judge's own note (0.5, p-value 1.0, interval 0.26 to 0.74, mean 0.486, from 0.425 to 0.522). No lean was found, and, as the next unit shows, a small one could not have been. The last line is the mean length of the right notes, 32.1 words for the judge's model (prompts `A` and `B`) and 19.6 for SmolLM2: the two writers differ in style and length, so a lean toward one of them could as well be a lean toward length or style.
+
+In symbols, with $$n$$ pairs of which $$k$$ have an average above 0.5, the exact two-sided test of 0.5 that `binomtest` runs gives, for this value of 0.5,
+
+$$
+p = \min\left(1,\ 2 \times \min\bigl(P(X \le k),\ P(X \ge k)\bigr)\right), \qquad X \sim \text{Binomial}(n, \tfrac{1}{2})
+$$
+
+the doubled chance of a count as far from $$n/2$$ as the one seen, or farther, if each pair fell to either side like a fair coin. For the verbosity pairs, $$k = 0$$ of $$n = 81$$: $$P(X \le 0) = 1/2^{81}$$ and $$p = 2/2^{81} = 2^{-80} = 8.27 \times 10^{-25}$$, the printed value. For the self-preference pairs, $$k = 9$$ is half of $$n = 18$$, both tails are at least one half and $$p = 1$$. The exact (Clopper-Pearson) 95 percent interval of the share goes through the quantiles of the beta distribution:
+
+$$
+\text{low} = B\bigl(0.025;\ k,\ n - k + 1\bigr), \qquad \text{high} = B\bigl(0.975;\ k + 1,\ n - k\bigr)
+$$
+
+where $$B(q;\, a,\, b)$$ is the value below which a share of $$q$$ of the beta distribution with parameters $$a$$ and $$b$$ lies, with low set to 0 when $$k = 0$$ and high to 1 when $$k = n$$. For $$k = 0$$ it reduces to $$\text{high} = 1 - 0.025^{1/n}$$, which for 81 pairs is $$1 - 0.025^{1/81} = 0.0445$$, the printed 0.045; for 9 of 18 the quantiles are the printed 0.26 and 0.74.
 
 ### 3. What a bias test can detect
 
@@ -294,6 +322,14 @@ peak memory of this notebook: 3898 MB
 </details>
 
 *Why:* The first line says the rejection region agrees with `binomtest` for 36 pairs, and that the size of the test is 0.0288: it rejects a fair coin less often than 5 percent of the time, because the counts are whole numbers. The second line is the smallest lean found with 80 percent power: 0.824 for 18 pairs, 0.742 for 36, 0.665 for 72 and 0.656 for 81. With the 18 pairs of the self-preference test only a lean to 0.82 (about 15 of 18 pairs) would have been found; with 36 pairs, one to 0.742. The third line is that a lean to 0.65 needs 90 pairs for the power to reach 0.8 for the first time and 97 for it to stay there (the power rises and falls with the whole-number counts), with a power of 0.356 at 36 pairs, 0.718 at 72 and 0.828 at 100. So a null result of the self-preference test is a statement about leans of 0.82 or more, and to find a lean of 0.65 you need about 90 to 97 pairs. The arithmetic counts pairs on one side of 0.5 and not how far the average is from 0.5, and it treats each pair as one independent trial, which the pairs of this lesson are not (they come from 57 orders): the verbosity count of 0 of 81 is far beyond the smallest lean that 81 pairs can find, and the range of the averages says that the lean it found is a few points. The last line is the peak memory of the notebook, 3,898 MB.
+
+In symbols, the test rejects 0.5 for the set $$R_n$$ of counts $$k$$ whose two-sided p-value of a fair coin, twice the smaller tail as in the previous unit, is at most 0.05, and the power at a true share $$p$$ is the chance that the count falls in that set:
+
+$$
+\text{power}(n, p) = \sum_{k \in R_n} \binom{n}{k}\, p^{k}\, (1 - p)^{n-k}
+$$
+
+where $$\binom{n}{k} p^{k} (1 - p)^{n-k}$$ is the chance of exactly $$k$$ of the $$n$$ pairs leaning toward the note when the true share is $$p$$ (`binom.pmf` in the code). For 36 pairs, $$R_{36}$$ is the counts 0 to 11 and 25 to 36: $$P(X \le 11) = 0.0144$$ for a fair coin, doubled 0.0288, and a count of 12 would already push the doubled tail above 0.05. The size of the test is the power at $$p = 0.5$$, the printed 0.0288, and at a true share of 0.65 the same sum is the printed 0.356. The smallest lean of the second line is the smallest $$p$$ in steps of 0.001 above 0.5 for which $$\text{power}(n, p) \ge 0.8$$: for 36 pairs, 0.742, where the power is just above 0.8 and just below it at 0.741.
 
 <Aside type="tip" title="Remember">
 

@@ -6,7 +6,7 @@ description: Write the LoRA update by hand, see what the rank buys, fine-tune a 
 stage: ml-engineer
 order: 240
 level: advanced
-duration: 95
+duration: 100
 objectives:
   - Write the low-rank update of LoRA by hand on one layer of a real model, and check it against PEFT
   - Explain why one of the two small matrices starts at zero, what the scale alpha / r does and what the rank limits
@@ -80,7 +80,7 @@ LoRA freezes a layer's weights and learns a small correction beside them, the pr
 
 ## Learn by doing
 
-About 95 minutes, 4 new ideas: the update by hand and why it starts at zero, what the rank buys, a real run on a new task, and how sure the score is. The setup cells loaded `granite-4.0-350m` (IBM, Apache 2.0, downloaded without an account; `MODEL_ID` in the setup cell names it) with the `chat` function of lesson [*Calling LLM APIs and getting structured output*](/ml-engineer/llm-apis-and-structured-output/) (MLE8), and made the task: 96 orders to train on (`TRAIN`), 16 to watch the loss (`DEV`) and 48 to score (`TEST`), written by a seeded script from the cafe-sales menu and six sentence frames, with no code twice. On the run shown (two CPU threads, no GPU, a machine shared with other jobs, not timed on Colab, the model already downloaded; it is about 0.7 GB the first time) the two untuned runs of unit 3 took 115 seconds, the training cell 189, the tuned run 42 and the optional cell of unit 4 229: about 10 minutes in all.
+About 100 minutes, 4 new ideas: the update by hand and why it starts at zero, what the rank buys, a real run on a new task, and how sure the score is. The setup cells loaded `granite-4.0-350m` (IBM, Apache 2.0, downloaded without an account; `MODEL_ID` in the setup cell names it) with the `chat` function of lesson [*Calling LLM APIs and getting structured output*](/ml-engineer/llm-apis-and-structured-output/) (MLE8), and made the task: 96 orders to train on (`TRAIN`), 16 to watch the loss (`DEV`) and 48 to score (`TEST`), written by a seeded script from the cafe-sales menu and six sentence frames, with no code twice. On the run shown (two CPU threads, no GPU, a machine shared with other jobs, not timed on Colab, the model already downloaded; it is about 0.7 GB the first time) the two untuned runs of unit 3 took 115 seconds, the training cell 189, the tuned run 42 and the optional cell of unit 4 229: about 10 minutes in all.
 
 <OpenInColab />
 
@@ -149,6 +149,14 @@ True
 
 *Why:* The first line is the shape of the layer, 1,024 by 1,024, its numbers, 1,048,576, the numbers the adapter trains, 8 x (1,024 + 1,024) = 16,384, and their share, 1.56 percent. The second line is `True`: the output equals the frozen layer's, because `B` is zero and so is the update. The third line is the largest slope of `A`, exactly 0.0, and `True` for the slope of `B`: by the formulas above, `B` has a slope because `A x` is not zero, and `A` has none because `B` is. So the first step moves only `B`; once `B` is not zero, `A` gets a slope too.
 
+In symbols, for a layer with $$d$$ outputs and $$k$$ inputs, so that $$W$$ is $$d \times k$$, $$B$$ is $$d \times r$$ and $$A$$ is $$r \times k$$, the adapter trains
+
+$$
+r\,(d + k) \ \text{numbers, against} \ d \times k \ \text{in} \ W, \qquad \text{share} = \frac{r\,(d + k)}{d \times k}
+$$
+
+For the query layer, $$r = 8$$ and $$d = k = 1024$$: $$8 \times (1024 + 1024) = 16{,}384$$ against $$1024 \times 1024 = 1{,}048{,}576$$, and $$16{,}384 / 1{,}048{,}576 = 0.0156$$, the 1.56 percent printed. The share falls as the layer grows, because $$d \times k$$ grows with the product of the two sizes and $$r\,(d + k)$$ only with their sum.
+
 **Idea.** The update `(alpha / r) B A` is a matrix as large as `W` but built from `r` directions: a product of a matrix with `r` columns and one with `r` rows has rank at most `r`. After training, the update can be added into the weights, `W + (alpha / r) B A`, and the PEFT page says LoRA "does not add any inference latency because adapter weights can be merged with the base model".
 
 **Try it:** give `B` small random numbers, as if trained, and count the singular values of the update that are not close to zero (the rank of the matrix). Then build a plain layer with the merged weights and compare its output with the adapter layer's.
@@ -177,6 +185,14 @@ True
 </details>
 
 *Why:* The first line is the shape of the update, 1,024 by 1,024 like the weights, and its rank, 8: only 8 of its 1,024 singular values are far from zero, because it is a product through 8 dimensions. The second line says the merged layer, with the weights `W + (alpha / r) B A`, gives the same output as the frozen layer plus the update, within 1e-4 (the two compute in a different order, so not to the last bit).
+
+In symbols, the limit on the update is
+
+$$
+\operatorname{rank}(B A) \le \min\bigl(\operatorname{rank}(B),\ \operatorname{rank}(A)\bigr) \le r
+$$
+
+because every column of $$B A$$ is a mix of the $$r$$ columns of $$B$$. Here $$r = 8$$, and the cell counts the singular values larger than $$10^{-4}$$ times the largest, 8 of 1,024, so the count it prints is a numerical rank that meets the limit exactly.
 
 ### 2. What the rank buys
 
@@ -229,6 +245,14 @@ for true_rank in [3, 12]:
 
 *Why:* Each line is a made-up change, its true rank first, then the share of the error left for ranks 1, 2, 3, 4, 8 and 16. For the rank-3 change the share is 0.492 at rank 1 and 0.202 at rank 2, and 0 from rank 3 on: the update has exactly the rank it needs. For the rank-12 change it falls more slowly, 0.793, 0.605, 0.441, 0.327, then 0.063 at rank 8, and it vanishes only at rank 16. A rank below the change's leaves part of it undone, and a rank above it adds nothing. The made-up changes, the layer and the inputs are the same for every rank, and `alpha` is 16 for all of them, so the only difference is the rank.
 
+In symbols, the number printed is the error left, as a share of the error at the start,
+
+$$
+\text{share left} = \frac{\text{MSE after 400 steps}}{\text{MSE before training}}, \qquad \text{MSE} = \frac{1}{1024 \times 32} \sum_{i,j} \bigl(\text{layer}(X)_{ij} - \text{target}_{ij}\bigr)^{2}
+$$
+
+where $$X$$ holds the 1,024 random inputs of 32 numbers, the target is the output of the frozen layer plus the made-up update, and the layer is the frozen layer plus the LoRA update (`.pow(2).mean()` in the code). Before training $$B$$ is zero, so the layer is the frozen one and the starting error is the error of leaving the whole update out; a share of 0.492 at rank 1 for the rank-3 change means that the trained layer closed a little over half of it. The code scales the made-up update to a fixed size, $$\lVert \text{update} \rVert_F = \sqrt{32}$$, whatever its rank, so the changes of rank 3 and rank 12 are equally large.
+
 ### 3. A real run on a new task
 
 **Idea.** Three ways to give the model the house codes: say how the codes are written (`FORMAT`), say it and list the menu with its ids (`MENU`, about twice the length), or train the ids into the model with LoRA and send only `SHORT`, one sentence. The model is `granite-4.0-350m`, IBM's small plain transformer, 28 layers of attention. A reply counts only when it equals the right codes exactly. The model has never seen these ids, so the first approach can only guess. The costs per request are tokens, at the assumed prices of lesson MLE8 ($1.00 per million prompt tokens and $5.00 per million completion tokens), so that the tuned model's shorter prompt shows as money.
@@ -259,6 +283,14 @@ menu {'exact': 0, 'prompt': 158, 'completion': 8, 'cost': 0.199, 'seconds': 1.1}
 </details>
 
 *Why:* Each line gives the exact matches of the 48 orders, the mean prompt and completion tokens of a request, the dollars for 1,000 requests and the median seconds. Without the menu no reply is right (0 of 48): the third line shows the first three replies, guesses such as `2x2 2x2`, and the model could not know the ids. With the menu in the prompt the model is still right for none of the 48 (0 of 48), and the last line shows why for the first order: it copies the names, `2 Blueberry Muffin` and `2 Croissant`, instead of writing the ids `11x2 10x2`. So on this model the best untuned approach scores 0, and a request carries 158 prompt tokens. A larger model may do better with the menu; the box after the units says what we measured with one.
+
+In symbols, the dollars the cell prints for 1,000 requests are
+
+$$
+\text{cost} = 1000 \times \frac{\bar{p} \times 1.00 + \bar{c} \times 5.00}{1{,}000{,}000}
+$$
+
+where $$\bar{p}$$ and $$\bar{c}$$ are the mean prompt and completion tokens of the 48 requests, the two prices are the assumed ones of lesson MLE8 and the cell uses the means before they are rounded for printing. For the `FORMAT` run, the rounded 74 and 11 give $$1000 \times (74 + 55)/1{,}000{,}000 = 0.129$$ and the cell prints 0.13; the small gap is the rounding of the means.
 
 **Idea.** The training is the loop of lesson MLE11: for each batch of 8 orders the five lines of a training step, the loss counted on the reply only, a validation loss on `DEV` after each epoch, and the adapter of the epoch with the lowest validation loss kept. The notebook holds it as the function `train_adapter(seed)`; the learning rate 5e-4 and the 4 epochs are the settings of lesson MLE11, not tuned for this task, and nothing was chosen with `TEST`.
 
@@ -304,6 +336,14 @@ keep the adapter of epoch 4
 </details>
 
 *Why:* The first line is the numbers the adapter trains, 1,490,944, out of 353,870,848 in the model with the adapter counted, 0.42 percent. That is 53,248 for each of the 28 layers: the key and value layers have fewer outputs than the query and output layers, so they take fewer numbers. The second line is 48 steps in 185 seconds in all, which includes five passes over `DEV`, and 3.62 seconds a step on this machine, with a process peak of 4,179 MB (the seconds and the peak move a little from run to run: the first run printed 198, 3.84 and 4,205). The step losses fall from 3.283 to 0.086, with noise from batch to batch. The validation loss falls after every epoch, 3.192 before training, then 0.741, 0.633, 0.360 and 0.241, so epoch 4 is kept; the training loss is 0.159 in epoch 4, below the validation loss, and the validation loss is still falling: more epochs might lower it further, and this lesson did not try. In lesson MLE11 the validation loss of the larger model rose in the last epoch.
+
+In symbols, the loss that `llm(..., labels=labels).loss` returns is the cross-entropy of the reply tokens only:
+
+$$
+L = -\frac{1}{|R|} \sum_{(b,t) \in R} \ln p\bigl(y_{b,t} \mid \text{the tokens before it}\bigr)
+$$
+
+where $$R$$ is the set of positions of the batch whose label is not $$-100$$, $$y_{b,t}$$ is the right token at position $$t$$ of order $$b$$ and $$p$$ is the chance the model gives it (a softmax over its vocabulary, as in lesson MLE20). The code labels the request and the padding $$-100$$, so they add nothing; the reply is the codes and the end-of-text token that `example` adds. A loss is the minus log of a chance, so $$e^{-L}$$ is the typical chance of the right token (a geometric mean): $$e^{-3.192} = 0.041$$ for the validation loss before training and $$e^{-0.241} = 0.786$$ after epoch 4. The two columns are not quite the same average: `validation` weights every reply token of the 16 `DEV` orders alike (`mean_loss`), while `train` is the mean of the 12 values of the epoch, each a mean over the reply tokens of one batch of 8 and measured with dropout on.
 
 **Try it:** ask the 48 `TEST` orders with the tuned model and the `SHORT` message only, print the numbers of the three approaches and every order the tuned model got wrong, with the right codes and its reply.
 
@@ -373,6 +413,14 @@ True (8, 1024) (1024, 8)
 
 *Why:* The scale is 2.0, `alpha / r` = 16 / 8, and the merged weights equal the formula's within 1e-6 (`True`); after `unmerge` and the copy of the saved weights the layer is exactly as it was (`True`). The adapter's two matrices have the shapes `A` of 8 by 1,024 and `B` of 1,024 by 8. Merging all the layers this way gives a model of the original size and speed with the new behavior in its numbers; the adapter file is only the 1,490,944 numbers that were trained.
 
+In symbols, merging replaces the weights of each wrapped layer by
+
+$$
+W_{\text{merged}} = W + \frac{\alpha}{r}\, B A, \qquad \frac{\alpha}{r} = \frac{16}{8} = 2
+$$
+
+so that $$W_{\text{merged}}\, x = W x + \frac{\alpha}{r}\, B (A x)$$ for every input $$x$$: $$A$$ is $$8 \times 1024$$ and $$B$$ is $$1024 \times 8$$, their product is $$1024 \times 1024$$ like $$W$$, and the scale is the printed 2.0. Merging changes the order of the arithmetic and nothing else, which is why the check allows 1e-6.
+
 **Idea.** A score on 48 orders is one sample. Two things can differ by chance. If the tuned model and its best rival were equally good, each order where exactly one of them is right would fall to either side like a fair coin, and the exact sign test adds up the chances of a split at least as uneven as the one seen. The paired bootstrap resamples the 48 orders (the same orders for both) 2,000 times and reads the middle 95 percent of the gain. A share of orders right has a standard error of its own, the square root of `share x (1 - share) / n`. A third source is the training run: its random start and the order of the orders.
 
 **Try it:** put the tuned run beside the `MENU` run, order by order: print the exact matches of both, the orders where only the tuned model is right and where only the `MENU` run is, the sign test, the gain with its interval, and the share of the tuned run with its standard error.
@@ -412,6 +460,20 @@ print(round(share, 3), round(math.sqrt(share * (1 - share) / len(TEST)), 3))
 </details>
 
 *Why:* The first line gives the exact matches of the tuned run (38) and the `MENU` run (0), the orders where only the tuned model is right (38) and where only the `MENU` run is (0), and the sign test: 0.0 here is a rounded p, the exact p is 2 x 0.5 to the power 38, below one in a billion. Against a rival that is right for none, no test is needed. The second line is the gain, 0.792 of the orders, with a paired 95 percent interval of 0.667 to 0.896: the middle 95 percent of 2,000 resamples of the 48 orders. The third line is the share right, 0.792, with a standard error of 0.059 from the formula. A different 48 orders from the same kind of sentences would move the score by a few orders either way.
+
+In symbols, the three numbers of the cell are these. Let $$n$$ be the number of orders on which exactly one of the two runs is right (here $$38 + 0 = 38$$) and $$k$$ the smaller of the two counts (here 0). If the two runs were equally good, each of those orders would fall to the tuned side with chance $$1/2$$, and the sign test is
+
+$$
+p = \min\left(1,\ 2 \sum_{i=0}^{k} \binom{n}{i} \frac{1}{2^{n}}\right)
+$$
+
+the chance, doubled for the two sides, of a split at least as uneven as the one seen. Here $$p = 2 / 2^{38} = 2^{-37} \approx 7 \times 10^{-12}$$, which the cell prints as 0.0. The gain is $$g = (38 - 0)/48 = 0.792$$. The paired bootstrap draws $$n = 48$$ orders at random with replacement, the same draw for both runs, and computes
+
+$$
+g^{*} = \frac{1}{48} \sum_{i=1}^{48} \bigl(a_{j_i} - b_{j_i}\bigr)
+$$
+
+where $$a_j$$ and $$b_j$$ are 1 when the tuned run and the `MENU` run are right on order $$j$$ and 0 otherwise, and $$j_1, \dots, j_{48}$$ are the orders drawn. It does this 2,000 times and sorts the 2,000 values of $$g^{*}$$; the interval runs from the 51st smallest to the 1,950th (the code's positions 50 and 1,949 of the sorted list), which leaves 50 of the resamples below it and 50 above, and the printed interval is 0.667 to 0.896. The standard error of a share is $$\sqrt{\hat{p}\,(1 - \hat{p})/n}$$ with $$\hat{p} = 38/48 = 0.792$$, so $$\sqrt{0.792 \times 0.208 / 48} = 0.059$$.
 
 **Try it:** *optional, about 12 minutes.* Train a second adapter with seed 7, and score it on the same `TEST` orders.
 
