@@ -347,13 +347,19 @@ print({w: round(statistics.mean(p for p, name in zip(p_yes, writers) if name == 
 test_orders = sorted(set(range(len(ORDERS))) - CALIBRATION)                     # the 30 held-out orders
 notes_of = {o: [i for i, item in enumerate(pool) if item["order"] == o] for o in test_orders}
 cut = held_out(p_yes, truth, [item["order"] for item in pool])["cut"]           # the cut of the calibration half stays fixed
-rng, aucs, kappas = random.Random(SEED), [], []
+rng, aucs, kappas, skipped = random.Random(SEED), [], [], 0
 for _ in range(2000):
     idx = [i for o in (rng.choice(test_orders) for _ in test_orders) for i in notes_of[o]]
     scores, labels = [p_yes[i] for i in idx], [truth[i] for i in idx]
+    if all(labels) or not any(labels):                                          # only right (or only wrong) notes: no AUC exists, skip the resample
+        skipped += 1
+        continue
     aucs.append(auc(scores, labels))
     kappas.append(kappa([s > cut for s in scores], labels)[2])
-print("held-out, orders resampled: AUC", (sorted(aucs)[50], sorted(aucs)[1949]), "kappa", (sorted(kappas)[50], sorted(kappas)[1949]))
+lo, hi = round(0.025 * len(aucs)), round(0.975 * len(aucs)) - 1                 # positions 50 and 1,949 when no resample is skipped
+print("held-out, orders resampled: AUC", (sorted(aucs)[lo], sorted(aucs)[hi]), "kappa", (sorted(kappas)[lo], sorted(kappas)[hi]))
+if skipped:
+    print(skipped, "resamples held one kind of note only and were skipped")
 ```
 
 **Predict:** Will the AUC inside a writer be as high as the pooled 0.614 for each of the three writers? How wide will the interval of the held-out AUC be?
@@ -373,7 +379,7 @@ held-out, orders resampled: AUC (0.547, 0.673) kappa (0.229, 0.446)
 
 *Why:* The first three lines are the AUC of `p` inside each writer, with the number of right and wrong notes and the mean `p` of each: `A` 13 right and 47 wrong, AUC 0.383 (mean `p` 0.255 for right notes, 0.26 for wrong ones); `B` 16 and 44, AUC 0.834 (0.169 and 0.144); SmolLM2 52 and 8, AUC 0.623 (0.251 and 0.228). The fourth line is the mean `p` of all the notes of each writer: `A` 0.259, `B` 0.15, SmolLM2 0.248. The notes of writer `B`, the letters that start with a greeting, get a lower `p` than the notes of the other two writers whatever the golden check says, and 52 of the 81 right notes are SmolLM2's, so the pooled AUC of 0.614 and the held-out kappa of 0.341 can be a measure of writer style and not of correctness. Inside a writer there is no single signal: the AUC is below chance for `A`, high for `B` and in between for SmolLM2, and each rests on few notes (13 and 16 right notes, 8 wrong ones). The last line is the middle 95 percent of the held-out AUC when the 30 held-out orders are resampled as units, 0.547 to 0.673, and of the kappa, 0.229 to 0.446: the held-out numbers are not exact, and the interval measures only the choice of orders, not the mix of writers. What the lesson can say is limited: the probability of this 350M judge varies where its word did not, and this pool cannot show that the variation follows the correctness of the notes. A pooled AUC can be writer style: split it by writer.
 
-In symbols, the order-resampled bootstrap repeats this 2,000 times: draw 30 orders at random with replacement from the 30 held-out orders, $$j_1, \dots, j_{30}$$; take all the notes of each drawn order (three notes for each, so every resample holds $$30 \times 3 = 90$$ notes, an order drawn twice counting twice); keep the cut of the calibration half; compute the AUC and the kappa of the resample. Sort each list as $$s_{(1)} \le \dots \le s_{(2000)}$$ and report $$[s_{(51)},\ s_{(1950)}]$$, the code's positions 50 and 1,949, as in unit 1. The statistics of the resamples are the same functions as for the held-out half, whose AUC is 0.608 and kappa 0.341, and the intervals are 0.547 to 0.673 and 0.229 to 0.446. Resampling whole orders keeps the three notes of an order together, which is why the unit of the draw is the order and not the note.
+In symbols, the order-resampled bootstrap repeats this 2,000 times: draw 30 orders at random with replacement from the 30 held-out orders, $$j_1, \dots, j_{30}$$; take all the notes of each drawn order (three notes for each, so every resample holds $$30 \times 3 = 90$$ notes, an order drawn twice counting twice); keep the cut of the calibration half; compute the AUC and the kappa of the resample. Sort each list as $$s_{(1)} \le \dots \le s_{(2000)}$$ and report $$[s_{(51)},\ s_{(1950)}]$$, the code's positions 50 and 1,949, as in unit 1. The statistics of the resamples are the same functions as for the held-out half, whose AUC is 0.608 and kappa 0.341, and the intervals are 0.547 to 0.673 and 0.229 to 0.446. Resampling whole orders keeps the three notes of an order together, which is why the unit of the draw is the order and not the note. A resample that holds only right notes, or only wrong ones, has no AUC, so the code skips it and says how many it skipped; with this judge none is skipped, and positions 50 and 1,949 are those of all 2,000.
 
 **Idea.** A narrow question has an answer that a program can check. Here the program is the last part of the golden check: the note contains the total. The judge is asked about that one fact, with the true total in the prompt: "Does this note state the total `$X.XX`? Answer yes or no." The pool is the 180 notes and, for every note that contains the true total, a copy of it with the total changed by one dollar. A judge is trusted for a question like this only after it has been checked against the program, and only for what the check covers.
 
