@@ -48,8 +48,8 @@ export default function make({ id = 'nu' } = {}) {
 	a.text(10, H + 14, 'SUM(v) skips the ?', 'f11 b');
 	V.forEach((v, i) => a.chip(10, ry(H, i), v, { role: 'src', level: v === '?' ? 3 : 2, w: 60 }));
 	a.text(80, ry(H, 1) + 16, 'skipped', 'f10 b', { in: 6 });
-	a.arrow(74, ry(H, 0) + 12, 266, H + 92, 's-out', { in: 6, draw: true });
-	a.arrow(74, ry(H, 2) + 12, 266, H + 92, 's-out', { in: 7, draw: true });
+	a.arrow(74, ry(H, 0) + 12, 266, H + 92, 'ln', { in: 6, draw: true });
+	a.arrow(74, ry(H, 2) + 12, 266, H + 92, 'ln', { in: 7, draw: true });
 	a.ghost(270, H + 80, 78, 24);
 	a.chip(270, H + 80, 'Σ = x1 + x3', { role: 'out', level: 3, w: 78, fx: { in: 8 } });
 	return a;

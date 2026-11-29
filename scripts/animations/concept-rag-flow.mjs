@@ -52,7 +52,7 @@ export default function make({ id = 'rg' } = {}) {
 		if (k === 2 || k === 4) a.move({ dx: 150, at: 3 }, chip);
 		else chip();
 	});
-	a.arrow(250, 216, 250, 236, 's-out', { in: 5, draw: true });
+	a.arrow(250, 216, 250, 236, 'ln', { in: 5, draw: true });
 	a.chip(150, 238, 'answer, cites doc 2', { role: 'out', level: 3, w: 200, h: 26, fx: { in: 5 } });
 	a.rect(157, 111, 66, 30, edge('flt'), { in: 6 }, 6);
 	a.badge(232, 117, 'open it', 'flt', { in: 7 });

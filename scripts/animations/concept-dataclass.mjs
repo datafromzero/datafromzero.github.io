@@ -37,7 +37,7 @@ export default function make({ id = 'dc' } = {}) {
 	a.text(22, 108, 'class Row:', 'f11 mo');
 	a.text(34, 130, 'a: int', 'f11 mo');
 	a.text(34, 152, 'b: str', 'f11 mo');
-	a.arrow(160, 100, 196, 100, 's-out', { in: 5, draw: true });
+	a.arrow(160, 100, 196, 100, 'ln', { in: 5, draw: true });
 	a.box(198, 44, 152, 126, { role: 'out', title: 'it writes', fx: { in: 5 } });
 	a.chip(214, 76, 'init', { role: 'out', level: 3, w: 120, c: 'f11 mo', fx: { in: 5 } });
 	a.chip(214, 106, 'repr', { role: 'out', level: 3, w: 120, c: 'f11 mo', fx: { in: 7 } });

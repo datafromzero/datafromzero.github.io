@@ -54,14 +54,14 @@ export default function make({ id = 'ap' } = {}) {
 	for (const r of ROWS) {
 		a.chip(10, r.y, r.ask, { role: 'src', level: 2, w: 96, h: 24, c: 'f10 mo' });
 		const fx = { in: r.in, draw: true };
-		if (r.line === 0) a.arrow(106, r.y + 12, 138, 91, 's-grp', fx);
-		if (r.line === -1) a.arrow(106, r.y + 12, 138, 194, 's-flt', fx);
+		if (r.line === 0) a.arrow(106, r.y + 12, 138, 91, 'ln', fx);
+		if (r.line === -1) a.arrow(106, r.y + 12, 138, 194, 'ln', fx);
 		if (r.line === 1) {
-			a.arrow(106, r.y + 12, 138, 91, 's-grp', fx);
-			a.arrow(106, r.y + 12, 138, 157, 's-flt', fx);
+			a.arrow(106, r.y + 12, 138, 91, 'ln', fx);
+			a.arrow(106, r.y + 12, 138, 157, 'ln', fx);
 		}
 		a.chip(268, r.y, r.answer, { role: r.role, level: 3, w: 80, h: 24, c: 'f11 b', fx: { in: r.in + 1 } });
-		a.arrow(250, r.y + 12, 266, r.y + 12, r.role === 'grp' ? 's-grp' : 's-flt', { in: r.in + 1, draw: true });
+		a.arrow(250, r.y + 12, 266, r.y + 12, 'ln', { in: r.in + 1, draw: true });
 	}
 	return a;
 }

@@ -40,8 +40,8 @@ export default function make({ id = 'vw' } = {}) {
 	a.box(120, 62, 110, 62, { role: 'mat', title: 'view v' });
 	a.text(130, 108, 'a saved query', 'f10');
 	a.rect(116, 58, 118, 70, 's-mat', { in: 5, hide: 6, pulse: true }, 10);
-	a.arrow(84, 93, 116, 93, 's-src', { in: 2, draw: true });
-	a.arrow(234, 93, 262, 93, 's-out', { in: 2, draw: true });
+	a.arrow(84, 93, 116, 93, 'ln', { in: 2, draw: true });
+	a.arrow(234, 93, 262, 93, 'ln', { in: 2, draw: true });
 	a.text(266, 74, 'FROM v', 'f10 b mo');
 	a.chip(266, 82, 'x1 + x2', { role: 'out', level: 3, w: 84, fx: { in: 3, hide: 6 } });
 	a.chip(266, 82, 'x1 + x2 + x3', { role: 'out', level: 4, w: 84, fx: { in: 6 } });

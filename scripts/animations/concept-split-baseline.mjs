@@ -59,18 +59,18 @@ export default function make({ id = 'spb' } = {}) {
 	// fit on the train rows only
 	a.box(20, 200, 110, 34, { role: 'ord', title: 'baseline', fx: { in: 5 } });
 	a.box(190, 200, 110, 34, { role: 'src', title: 'model', fx: { in: 5 } });
-	a.arrow(26, 86, 26, 198, 's-grp', { in: 5, draw: true });
-	a.arrow(226, 86, 226, 198, 's-grp', { in: 5, draw: true });
+	a.arrow(26, 86, 26, 198, 'ln', { in: 5, draw: true });
+	a.arrow(226, 86, 226, 198, 'ln', { in: 5, draw: true });
 	a.text(34, 172, 'fit', 'f10 b', { in: 6 });
 	a.text(234, 172, 'fit', 'f10 b', { in: 6 });
 
 	// score on the held-out rows
-	a.arrow(106, 156, 106, 198, 's-mat', { in: 7, draw: true });
-	a.arrow(266, 156, 266, 198, 's-mat', { in: 7, draw: true });
+	a.arrow(106, 156, 106, 198, 'ln', { in: 7, draw: true });
+	a.arrow(266, 156, 266, 198, 'ln', { in: 7, draw: true });
 	a.text(114, 182, 'score', 'f10 b', { in: 8 });
 	a.text(274, 182, 'score', 'f10 b', { in: 8 });
-	a.arrow(75, 236, 75, 250, 's-out', { in: 8, draw: true });
-	a.arrow(245, 236, 245, 250, 's-out', { in: 8, draw: true });
+	a.arrow(75, 236, 75, 250, 'ln', { in: 8, draw: true });
+	a.arrow(245, 236, 245, 250, 'ln', { in: 8, draw: true });
 	a.chip(40, 252, 'score', { role: 'out', level: 3, w: 70, h: 24, fx: { in: 8 } });
 	a.chip(210, 252, 'score', { role: 'out', level: 3, w: 70, h: 24, fx: { in: 8 } });
 	a.text(160, 268, 'compare', 'f10 b', { in: 8 }, 'm');

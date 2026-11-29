@@ -40,8 +40,8 @@ export default function make({ id = 'cl' } = {}) {
 	a.text(12, 238, 'not in Git', 'f10 b mu', { in: 6 });
 
 	a.box(240, 110, 110, 60, { role: 'out', title: 'program', fx: { in: 7 } });
-	a.arrow(142, 84, 238, 124, 's-src', { in: 7, draw: true });
-	a.arrow(142, 130, 238, 140, 's-grp', { in: 7, draw: true });
-	a.arrow(142, 200, 238, 156, 's-flt', { in: 7, draw: true });
+	a.arrow(142, 84, 238, 124, 'ln', { in: 7, draw: true });
+	a.arrow(142, 130, 238, 140, 'ln', { in: 7, draw: true });
+	a.arrow(142, 200, 238, 156, 'ln', { in: 7, draw: true });
 	return a;
 }

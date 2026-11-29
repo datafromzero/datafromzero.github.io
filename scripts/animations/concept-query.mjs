@@ -34,8 +34,8 @@ export default function make({ id = 'cq' } = {}) {
 	const Y = [66, 96, 126, 156];
 	col(10, 2, 'src', Y.map((y, i) => [`Row ${i + 1}`, y]));
 	a.box(110, 44, 130, 148, { role: 'out', title: 'your query' });
-	a.arrow(84, 118, 108, 118, 's-src', { in: 2, draw: true });
-	a.arrow(244, 118, 276, 118, 's-out', { in: 5, draw: true });
+	a.arrow(84, 118, 108, 118, 'ln', { in: 2, draw: true });
+	a.arrow(244, 118, 276, 118, 'ln', { in: 5, draw: true });
 	a.rect(106, 40, 138, 156, 's-out', { in: 2, hide: 3, pulse: true }, 10);
 	a.rect(106, 40, 138, 156, 's-out', { in: 4, hide: 5, pulse: true }, 10);
 	a.ghost(280, 66, 70, 24);

@@ -51,7 +51,7 @@ export default function make({ id = 'mmd' } = {}) {
 	a.path(`M${X(28.33)} ${BASE - 38}V${BASE + 10}`, 's-out dsh', { in: 6 });
 	// the old mean stays as a faint mark with an arrow to the new one
 	a.path(`M${X(14)} ${BASE - 30}V${BASE + 10}`, 'bx dsh', { in: 6 });
-	a.arrow(X(14), BASE - 46, X(28.33) - 2, BASE - 46, 's-out', { in: 7, draw: true });
+	a.arrow(X(14), BASE - 46, X(28.33) - 2, BASE - 46, 'ln', { in: 7, draw: true });
 	for (const v of DOTS) a.circle(X(v), BASE, 4, tint('src', 4));
 	a.circle(X(100), BASE, 4, tint('flt', 4), { in: 4 });
 	a.rect(X(100) - 9, BASE - 9, 18, 18, 's-flt', { in: 4, hide: 5, pulse: true }, 9);

@@ -41,7 +41,7 @@ export default function make({ id = 'plf' } = {}) {
 	// the training rows, a bracket and the arrow of phase 2
 	[112, 142, 172].forEach((y, i) => a.chip(10, y, `train ${i + 1}`, { role: 'src', level: 2, w: 64, h: 24 }));
 	a.path('M74 124H82V184H74', 'ln');
-	a.arrow(82, 154, 112, 154, 's-src', { in: 2, hide: 4, draw: true });
+	a.arrow(82, 154, 112, 154, 'ln', { in: 2, hide: 4, draw: true });
 
 	// the pipeline box, its steps and the kept slots
 	a.box(112, 74, 238, 140, { role: 'mat', title: 'pipeline' }, () => {});
@@ -49,15 +49,15 @@ export default function make({ id = 'plf' } = {}) {
 		a.chip(136, y, NAMES[i], { role: 'mat', level: 2, w: 90, h: 24 });
 		a.ghost(250, y, 90, 24);
 		a.chip(250, y, `kept ${i + 1}`, { role: 'grp', level: 2, w: 90, h: 24, fx: { in: 3 } });
-		a.arrow(250, y + 12, 229, y + 12, 's-grp', { in: 6, draw: true });
+		a.arrow(250, y + 12, 229, y + 12, 'ln', { in: 6, draw: true });
 	});
 
 	// the request, the steps in order, and the chance
 	a.chip(136, 38, 'request', { role: 'win', level: 2, w: 90, h: 24, fx: { in: 4 } });
-	a.arrow(181, 62, 181, 102, 's-win', { in: 5, draw: true });
-	a.arrow(181, 126, 181, 140, 's-win', { in: 7, draw: true });
-	a.arrow(181, 164, 181, 178, 's-win', { in: 7, draw: true });
-	a.arrow(181, 202, 181, 226, 's-out', { in: 8, draw: true });
+	a.arrow(181, 62, 181, 102, 'ln', { in: 5, draw: true });
+	a.arrow(181, 126, 181, 140, 'ln', { in: 7, draw: true });
+	a.arrow(181, 164, 181, 178, 'ln', { in: 7, draw: true });
+	a.arrow(181, 202, 181, 226, 'ln', { in: 8, draw: true });
 	a.chip(136, 226, 'chance', { role: 'out', level: 3, w: 90, h: 24, fx: { in: 8 } });
 	return a;
 }

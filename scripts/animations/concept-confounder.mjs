@@ -41,8 +41,8 @@ export default function make({ id = 'cfd' } = {}) {
 	a.tags(180, 74, [[1, 'cause?'], [2, 'a gap'], [4, 'a gap, but why?']], 'f10 b', 'm');
 	// the third thing and its two arrows, drawn one after the other
 	a.box(110, 150, 140, 48, { role: 'mat', title: 'a third thing', fx: { in: 4 } });
-	a.arrow(150, 148, 78, 104, 's-mat', { in: 5, draw: true });
-	a.arrow(210, 148, 282, 104, 's-mat', { in: 6, draw: true });
+	a.arrow(150, 148, 78, 104, 'ln', { in: 5, draw: true });
+	a.arrow(210, 148, 282, 104, 'ln', { in: 6, draw: true });
 	a.text(180, 220, 'tied to both, it can explain the gap', 'f10', { in: 7 }, 'm');
 	return a;
 }

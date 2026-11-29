@@ -36,7 +36,7 @@ export default function make({ id = 'tg' } = {}) {
 	a.badge(20, 144, 'rule: on UPDATE, log it', 'mat');
 	a.rect(16, 140, 164, 26, 's-mat', { in: 4, hide: 6, pulse: true }, 13);
 	a.ghost(240, 72, 100, 24);
-	a.arrow(184, 153, 238, 90, 's-mat', { in: 4, draw: true });
+	a.arrow(184, 153, 238, 90, 'ln', { in: 4, draw: true });
 	a.chip(240, 72, 'Row 2 logged', { role: 'out', level: 3, w: 100, fx: { in: 6 } });
 	return a;
 }

@@ -36,23 +36,23 @@ export default function make({ id = 'gbr' } = {}) {
 	a.text(10, 14, 'Branch, ask, merge', 'f11 b');
 
 	a.chip(10, MAIN, 'c1', { role: 'src', level: 2, w: 44 });
-	a.arrow(54, MAIN + 12, 80, MAIN + 12, 's-src', {});
+	a.arrow(54, MAIN + 12, 80, MAIN + 12, 'ln', {});
 	a.chip(80, MAIN, 'c2', { role: 'src', level: 2, w: 44 });
 	a.text(102, MAIN - 8, 'main', 'f10 b', { in: 1, hide: 7 }, 'm');
 
 	// the branch leaves c2 and gets c3 and c4
 	a.path(`M102 ${MAIN + 24}L102 ${BR + 12}L146 ${BR + 12}`, 's-grp', { in: 3, draw: true });
 	a.chip(146, BR, 'c3', { role: 'grp', level: 3, w: 44, fx: { in: 3 } });
-	a.arrow(190, BR + 12, 214, BR + 12, 's-grp', { in: 4, draw: true });
+	a.arrow(190, BR + 12, 214, BR + 12, 'ln', { in: 4, draw: true });
 	a.chip(214, BR, 'c4', { role: 'grp', level: 3, w: 44, fx: { in: 4 } });
 	a.text(236, BR + 40, 'feature', 'f10 b', { in: 4 }, 'm');
 
 	// the pull request asks to merge feature into main
 	a.box(262, 96, 88, 40, { role: 'mat', title: 'pull request', fx: { in: 5 } });
-	a.arrow(258, BR + 12, 262, BR - 4, 's-mat', { in: 5, draw: true });
+	a.arrow(258, BR + 12, 262, BR - 4, 'ln', { in: 5, draw: true });
 
 	// the merge commit joins the two lines
-	a.arrow(124, MAIN + 12, 214, MAIN + 12, 's-out', { in: 7, draw: true });
+	a.arrow(124, MAIN + 12, 214, MAIN + 12, 'ln', { in: 7, draw: true });
 	a.chip(214, MAIN, 'm', { role: 'out', level: 3, w: 44, fx: { in: 7 } });
 	a.path(`M236 ${BR - 2}L236 ${MAIN + 28}`, 's-out', { in: 7, draw: true });
 	a.text(236, MAIN - 8, 'main', 'f10 b', { in: 7 }, 'm');

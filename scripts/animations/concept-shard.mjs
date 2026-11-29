@@ -47,7 +47,7 @@ export default function make({ id = 'sh' } = {}) {
 		a.move({ dx: 150 + 70 * slot, dy: ty - y, at: AT[k] }, () => a.chip(10, y, `Row ${i + 1} · ${k}`, { role: 'grp', level: { A: 2, B: 3, C: 4 }[k], w: 66 }));
 	});
 	a.chip(10, 152, 'WHERE key = B', { role: 'src', level: 3, w: 100, fx: { in: 5 } });
-	a.arrow(112, 164, 148, 164, 's-src', { in: 5, draw: true });
+	a.arrow(112, 164, 148, 164, 'ln', { in: 5, draw: true });
 	a.rect(146, 110, 208, 72, 's-out', { in: 6, hide: 7, pulse: true }, 8);
 	a.text(160, 174, 'visited', 'f10 b', { in: 6 });
 	a.text(160, 104, 'not visited', 'f10 mu', { in: 6 });

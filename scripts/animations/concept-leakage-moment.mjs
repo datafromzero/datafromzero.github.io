@@ -42,12 +42,12 @@ export default function make({ id = 'lkm' } = {}) {
 	a.chip(20, 80, 'x1', { role: 'grp', level: 3, w: 50, fx: { in: 3 } });
 	a.chip(90, 80, 'x2', { role: 'grp', level: 3, w: 50, fx: { in: 3 } });
 	a.box(20, 170, 120, 34, { role: 'src', title: 'model', fx: { in: 3 } });
-	a.arrow(45, 106, 45, 168, 's-grp', { in: 4, draw: true });
-	a.arrow(115, 106, 115, 168, 's-grp', { in: 4, draw: true });
+	a.arrow(45, 106, 45, 168, 'ln', { in: 4, draw: true });
+	a.arrow(115, 106, 115, 168, 'ln', { in: 4, draw: true });
 
 	a.chip(190, 80, 'x3', { role: 'flt', level: 3, w: 50, fx: { in: 5 } });
 	a.text(200, 132, 'settles later', 'f10 b', { in: 6 });
-	a.arrow(215, 106, 150, 180, 's-flt', { in: 7, draw: true });
+	a.arrow(215, 106, 150, 180, 'ln', { in: 7, draw: true });
 	a.text(230, 186, 'a leak', 'f11 b', { in: 8 });
 	return a;
 }

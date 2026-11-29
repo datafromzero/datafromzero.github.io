@@ -37,7 +37,7 @@ export default function make({ id = 'fo' } = {}) {
 	a.chip(10, 56, 'O1 · amount a', { role: 'src', level: 3, w: 90 });
 	[0, 1, 2].forEach((i) => {
 		a.ghost(250, IY(i), 90, 24);
-		a.arrow(102, 68, 246, IY(i) + 12, 's-mat', { in: 2, draw: true });
+		a.arrow(102, 68, 246, IY(i) + 12, 'ln', { in: 2, draw: true });
 		a.ghost(100, RY(i), 90, 24);
 		a.chip(10, RY(i), 'O1 · a', { role: 'src', level: 3, w: 80, fx: { in: 3 + i } });
 		a.move({ dx: -150, dy: 110, at: 3 + i }, () => a.chip(250, IY(i), `I${i + 1}`, { role: 'src', level: 2, w: 90 }));

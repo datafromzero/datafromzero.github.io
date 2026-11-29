@@ -35,8 +35,8 @@ export default function make({ id = 'rc' } = {}) {
 	a.box(10, 44, 110, 92, { role: 'src', title: 'new rows' });
 	a.text(240, 54, 'result', 'f10 b', undefined, 'm');
 	[0, 1, 2, 3].forEach((i) => a.ghost(220, SLOT(i), 80, 24));
-	a.arrow(216, 74, 124, 86, 's-src', { in: 3, hide: 4, draw: true });
-	a.arrow(216, 104, 124, 90, 's-src', { in: 5, hide: 6, draw: true });
+	a.arrow(216, 74, 124, 86, 'ln', { in: 3, hide: 4, draw: true });
+	a.arrow(216, 104, 124, 90, 'ln', { in: 5, hide: 6, draw: true });
 	a.move({ dx: 200, dy: -10, at: 2 }, () => a.chip(20, 72, 'anchor', { role: 'out', level: 3, w: 80 }));
 	a.move({ dx: 200, dy: 20, at: 4, fx: { in: 3 } }, () => a.chip(20, 72, 'Row 2', { role: 'out', level: 3, w: 80 }));
 	a.move({ dx: 200, dy: 20, at: 4, fx: { in: 3 } }, () => a.chip(20, 102, 'Row 3', { role: 'out', level: 3, w: 80 }));
