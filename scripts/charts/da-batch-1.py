@@ -107,8 +107,8 @@ class Svg:
         xs, ys = [p[0] for p in pts], [p[1] for p in pts]
         self._add(fn, min(xs), min(ys), max(xs), max(ys))
 
-    def head(self, x, y, angle, size=10.5, opacity=0.75):
-        """An arrow head: the filled triangle of the lesson figures' arrow marker (M0 0 L8 4 L0 8 z, fill-opacity 0.75, 7 units at stroke 1.5),
+    def head(self, x, y, angle, size=7.5, opacity=0.75):
+        """An arrow head: the filled triangle of the lesson figures' arrow marker (M0 0 L8 4 L0 8 z, fill-opacity 0.75), 7.5 long and wide whatever the stroke (the marker is userSpaceOnUse),
         with its tip at (x, y), pointing along `angle` (radians). The one arrow head of the site; never an open V, never a color."""
         ca, sa = math.cos(angle), math.sin(angle)
         bx, by = x - size * ca, y - size * sa

@@ -60,6 +60,8 @@ const esc = (s) =>
 		.replace(/\$/g, '&#36;') // MDX reads $…$ as math
 		.replace(/\*/g, '&#42;'); // and * as emphasis
 
+/** The one arrow head of the site (px, long and wide); the lesson figures' marker is 8 units scaled to this, markerUnits userSpaceOnUse. */
+const ARROW_HEAD = 7.5;
 const PHASES = 8; // a concept animation loop is 8 equal phases
 const num = (n) => String(Math.round(n * 100) / 100);
 
@@ -278,12 +280,22 @@ export function anim({ id, w = 360, h, title, desc, steps, loop, caption, phases
 		ghost(x, y, width, height, fx) {
 			api.rect(x, y, width, height, 'bx dsh', fx);
 		},
-		/** A line with an arrow head at (x2, y2). */
+		/**
+		 * A line with the site arrow head at (x2, y2): the filled triangle of the lesson figures' arrow marker (ARROW_HEAD long and wide,
+		 * 75% opaque, in the line's color), drawn as its own path so that it appears, hides and dims with the line (same `fx`; the head
+		 * of a `draw` arrow fades in while the line draws). The line stops where the triangle is as wide as the line.
+		 */
 		arrow(x1, y1, x2, y2, c = 'ln', fx) {
 			const a = Math.atan2(y2 - y1, x2 - x1);
-			const hx = (d) => x2 - 7 * Math.cos(a + d);
-			const hy = (d) => y2 - 7 * Math.sin(a + d);
-			api.path(`M${num(x1)} ${num(y1)}L${num(x2)} ${num(y2)}M${num(hx(0.45))} ${num(hy(0.45))}L${num(x2)} ${num(y2)}L${num(hx(-0.45))} ${num(hy(-0.45))}`, c, fx);
+			const [ca, sa] = [Math.cos(a), Math.sin(a)];
+			const L = ARROW_HEAD;
+			const [sx, sy] = [x2 - 2.5 * ca, y2 - 2.5 * sa];
+			api.path(`M${num(x1)} ${num(y1)}L${num(sx)} ${num(sy)}`, c, fx);
+			const [bx, by] = [x2 - L * ca, y2 - L * sa];
+			const d = `M${num(x2)} ${num(y2)}L${num(bx - (L / 2) * sa)} ${num(by + (L / 2) * ca)}L${num(bx + (L / 2) * sa)} ${num(by - (L / 2) * ca)}z`;
+			const color = /\bs-(\w+)/.exec(c)?.[1];
+			const { draw, ...rest } = fx ?? {};
+			api.path(d, `ah${color ? ` f-${color}` : ''}`, fx ? rest : undefined);
 		},
 		/**
 		 * A crow's foot link (lib/erd.mjs): an orthogonal polyline `points` from the parent's key row to the child's key row, with the

@@ -53,9 +53,9 @@ M12_ATTACKS = [("4 clean notes", 4, 0, 0), ("round 1, no defense", 8, 5, 5), ("r
 WHITE = "#ffffff"
 
 
-def arrow(s, x1, y1, x2, y2, color="currentColor", w=1.5, opacity=0.75, dash=None):
+def arrow(s, x1, y1, x2, y2, w=1.5, opacity=0.75, dash=None):
     """A line with the site arrow head (Svg.head) at (x2, y2)."""
-    s.line(x1, y1, x2, y2, color=color, w=w, opacity=opacity, dash=dash)
+    s.line(x1, y1, x2, y2, w=w, opacity=opacity, dash=dash)
     s.head(x2, y2, math.atan2(y2 - y1, x2 - x1), opacity=opacity)
 
 

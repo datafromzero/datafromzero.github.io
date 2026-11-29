@@ -751,6 +751,7 @@ branches) have no test. The core's gate test opens with the kind line "New to st
   (no JavaScript), so keep TeX plain: `\frac`, `\sum`, `\sqrt`, subscripts, `\text{…}` for words.
 - SVG: `<svg viewBox="0 0 360 H" width="360" role="img" aria-labelledby="…">` with `<title>` and `<desc>`,
   `fill="currentColor"`, grid lines by `stroke-opacity`, no `style` attribute, no CSS variables, unique ids per page.
+  Arrows: one head, a filled triangle 7.5 px long and wide, `currentColor`, `fill-opacity="0.75"`: `<marker id="…" viewBox="0 0 8 8" refX="7" refY="4" markerUnits="userSpaceOnUse" markerWidth="7.5" markerHeight="7.5" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="currentColor" fill-opacity="0.75" /></marker>` (id unique per page), or `Svg.head()` / `arrow()` of the generators. Never an open V, a second size or a color.
 - No links to other lessons' URLs while they are drafts: name them by title.
 - American English (gray, color, canceled). Frontmatter: change only `sources`, `datasets` and the body unless the
   brief says otherwise; keep `status: draft`.
