@@ -5,9 +5,9 @@ Lookup: `node scripts/kb.mjs query <terms>` | `path <a> <b>` | `explain <id>`. I
 
 ## Summary
 
-- 1799 nodes, 2433 edges, 216 communities (696 isolated nodes).
+- 1799 nodes, 2435 edges, 216 communities (696 isolated nodes).
 - Nodes: agent 8, build plan 9, component 46, config 10, content 313, content-type 5, decision 69, dependency 26, design-section 15, doc 43, i18n 6, layout 1, module 34, npm-script 31, page 7, research-section 500, rule 11, script 209, skill 1, spec-section 25, starlight-component 6, style 9, symbol 401, template 2, token 12.
-- Edges: defines 401, imports 56, mentions 1224, overrides 6, references 33, runs 18, specified-by 4, uses 647, uses-token 39, validated-by 5.
+- Edges: defines 401, imports 56, mentions 1226, overrides 6, references 33, runs 18, specified-by 4, uses 647, uses-token 39, validated-by 5.
 
 ## God nodes (highest degree)
 
@@ -17,7 +17,7 @@ Lookup: `node scripts/kb.mjs query <terms>` | `path <a> <b>` | `explain <id>`. I
 | 2 | `src/components/content/Exercise.astro` | component | 215 | src/components/content/Exercise.astro:1 |
 | 3 | `D41` Lesson step-by-step figures | decision | 111 | SPEC.md:68 |
 | 4 | `src/components/content/OpenInColab.astro` | component | 87 | src/components/content/OpenInColab.astro:1 |
-| 5 | `.claude/HANDOFF.md` | doc | 75 | .claude/HANDOFF.md:1 |
+| 5 | `.claude/HANDOFF.md` | doc | 77 | .claude/HANDOFF.md:1 |
 | 6 | `src/components/content/RunSQL.astro` | component | 73 | src/components/content/RunSQL.astro:1 |
 | 7 | `src/components/content/Term.astro` | component | 65 | src/components/content/Term.astro:1 |
 | 8 | `astro.config.mjs` | config | 50 | astro.config.mjs:1 |
@@ -37,7 +37,7 @@ Label propagation; each community is named by its top-degree node.
 - **C2 HANDOFF.md** (57): .claude/HANDOFF.md; agent:LESSON-STANDARD LESSON-STANDARD; D42 In-page SQL runner; S3.1 Route map; D44 Stage cheatsheets; a math block i…; S7 Datasets
 - **C3 career-route.ts** (24): src/lib/career-route.ts; src/lib/career-route.ts#AE_BACK; src/lib/career-route.ts#AE_DA; src/lib/career-route.ts#AE_DBT; src/lib/career-route.ts#AE_SETUP; src/lib/career-route.ts#AeRoute
 - **C4 progress.ts** (21): src/lib/progress.ts; src/lib/progress.ts#DONE_KEY; src/lib/progress.ts#LAST_KEY; src/lib/progress.ts#Last; src/lib/progress.ts#MAX_DONE; src/lib/progress.ts#MAX_RAW
-- **C5 README.md** (20): design/README.md; src/styles/tokens.css; S10 Design & motion; D9 Theme; D51 Math in lessons; src/styles/sql-runner.css
+- **C5 README.md** (20): design/README.md; src/styles/tokens.css; S10 Design & motion; D51 Math in lessons; D9 Theme; src/styles/sql-runner.css
 - **C6 MISTAKES.md** (19): .claude/MISTAKES.md; README.md; CLAUDE.md; CHANGELOG.md; SPEC.md; agent:spec-reviewer spec-reviewer
 - **C7 track-skills.ts** (19): src/data/track-skills.ts; D50 Choose your track; src/components/project/TrackChooser.astro; src/data/track-skills.ts#AXES; src/data/track-skills.ts#Axis; src/data/track-skills.ts#AxisId
 - **C8 Tech stack** (18): S2 Tech stack; S4 Information architecture; S1 Decision record; S3 URL contract; research/issues/61-python-for-data-stage-check-sql-bridge-traps-and-the-colab-d.md; research/issues/32-career-quiz-data-careers.md
