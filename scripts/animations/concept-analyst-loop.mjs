@@ -53,7 +53,7 @@ export default function make({ id = 'al' } = {}) {
 		if (i < STAGES.length - 1) a.arrow(X + W / 2, y + 26, X + W / 2, y + STEP - 2, 'ln', { in: STAGES[i + 1][1], draw: true });
 	});
 	const yLast = TOP + 4 * STEP + 13;
-	a.path(`M${X + W} ${yLast}L${X + W + 22} ${yLast}L${X + W + 22} 43`, 's-ord', { in: 7, draw: true });
+	a.path(`M${X + W} ${yLast}L${X + W + 22} ${yLast}L${X + W + 22} 43`, 'ln', { in: 7, draw: true });
 	a.arrow(X + W + 22, 43, X + W + 2, 43, 'ln', { in: 7, draw: true });
 	a.text(X + W + 40, 47, 'what you learn may change it', 'f10', { in: 7 });
 	return a;

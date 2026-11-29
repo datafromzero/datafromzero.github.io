@@ -71,7 +71,8 @@ export default function make({ id = 'ck' } = {}) {
 		a.rect(18, y3 + 50, 54, 6, tint('src', 3), undefined, 3);
 		a.rect(18, y3 + 60, 54, 6, 'bx dsh', undefined, 3);
 		a.rect(18, y3 + 70, 54, 6, 'bx dsh', undefined, 3);
-		a.path(`M66 ${y3 + 26}C66 ${y3 + 4} 24 ${y3 + 4} 24 ${y3 + 22}M19 ${y3 + 15}L24 ${y3 + 23}L30 ${y3 + 15}`, 's-win', { in: 4, draw: true });
+		a.path(`M66 ${y3 + 26}C66 ${y3 + 4} 24 ${y3 + 4} 24 ${y3 + 20.5}`, 'ln', { in: 4, draw: true });
+		a.head(24, y3 + 23, Math.PI / 2, { in: 4, draw: true });
 		a.move({ dx: -90, at: 4, fx: { in: 4 } }, () => a.rect(108, y3 + 60, 54, 6, tint('win', 3), undefined, 3));
 		a.move({ dx: -90, dy: 10, at: 5, fx: { in: 5 } }, () => a.rect(108, y3 + 60, 54, 6, tint('win', 3), undefined, 3));
 	});

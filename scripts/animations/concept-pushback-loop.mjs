@@ -44,7 +44,7 @@ export default function make({ id = 'pbl' } = {}) {
 	a.arrow(X + W / 2, 170, X + W / 2, 190, 'ln', { in: 7, draw: true });
 	a.chip(X, 192, 'what would change it', { role: 'win', level: 2, w: W, h: 26, fx: { in: 7 } });
 	a.text(X + W + 14, 209, 'a number, written first', 'f10', { in: 7 });
-	a.path(`M${X} 205L${X - 18} 205L${X - 18} 61`, 's-ord', { in: 7, draw: true });
+	a.path(`M${X} 205L${X - 18} 205L${X - 18} 61`, 'ln', { in: 7, draw: true });
 	a.arrow(X - 18, 61, X - 2, 61, 'ln', { in: 7, draw: true });
 	return a;
 }

@@ -61,7 +61,7 @@ export default function make({ id = 'ap' } = {}) {
 			a.arrow(106, r.y + 12, 138, 157, 'ln', fx);
 		}
 		a.chip(268, r.y, r.answer, { role: r.role, level: 3, w: 80, h: 24, c: 'f11 b', fx: { in: r.in + 1 } });
-		a.arrow(250, r.y + 12, 266, r.y + 12, r.role === 'grp' ? 'ln' : 'ln', { in: r.in + 1, draw: true });
+		a.arrow(250, r.y + 12, 266, r.y + 12, 'ln', { in: r.in + 1, draw: true });
 	}
 	return a;
 }
