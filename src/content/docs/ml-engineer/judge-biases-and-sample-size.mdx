@@ -1,0 +1,485 @@
+---
+id: ml-engineer-judge-biases-and-sample-size
+title: 'Judging the judge: position, verbosity and sample size'
+short_title: Judge biases and power
+description: Test a small judge on pairs in both orders with two controls, look for verbosity and self-preference leans, and work out what a bias test can detect.
+stage: ml-engineer
+order: 265
+level: advanced
+duration: 95
+objectives:
+  - Test a judge on pairs in both orders, average the two, and read the average against two controls
+  - Test a judge for verbosity and self-preference with an exact binomial test, and report the averaged range and not only the count
+  - Work out with the binomial power arithmetic what a bias test with few pairs can detect
+prerequisites:
+  - ml-engineer-evaluating-generative-models
+notebook: notebooks/ml-engineer/ml-engineer-judge-biases-and-sample-size.ipynb
+reviewed: 2026-11-23
+sources:
+  - title: 'Zheng et al., Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena (arXiv, full text, sections 3.3 and 3.4, accessed 2026-11-28)'
+    url: https://arxiv.org/pdf/2306.05685
+  - title: 'SciPy documentation: scipy.stats.binomtest (version 1.18, accessed 2026-11-28)'
+    url: https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.binomtest.html
+  - title: 'SciPy documentation: BinomTestResult.proportion_ci, the exact (Clopper-Pearson) method (accessed 2026-11-28)'
+    url: https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats._result_classes.BinomTestResult.proportion_ci.html
+  - title: 'Model card: ibm-granite/granite-4.0-350m (accessed 2026-11-28)'
+    url: https://huggingface.co/ibm-granite/granite-4.0-350m
+  - title: 'Model card: ibm-granite/granite-4.0-1b (accessed 2026-11-28)'
+    url: https://huggingface.co/ibm-granite/granite-4.0-1b
+  - title: 'Model card: HuggingFaceTB/SmolLM2-360M-Instruct (accessed 2026-11-28)'
+    url: https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct
+status: draft
+---
+
+TODO(owner): Environment: a Colab notebook (D60) on a CPU runtime, no key, no account. Models, pinned: `ibm-granite/granite-4.0-350m` at `bd8a1497065c0d6ba1ef19af6b0d2b14bacf71c2` (writes the notes and judges the pairs; IBM, Apache 2.0, card opened 2026-11-28; your decision of 2026-11-28) and `HuggingFaceTB/SmolLM2-360M-Instruct` at `a10cc1512eabd3dde888204e902eca88bddb4951` (the third writer, a different maker so that the judge can be tested on a text that is not its own; Hugging Face, Apache 2.0, read on its model card, opened 2026-11-28). The line `MODEL_ID` picks `granite-4.0-1b` instead, nothing else changes. Versions of the run: Linux, Python 3.13.18, PyTorch 2.15.0 (CPU build), transformers 5.24.1, pandas 3.0.5, NumPy 2.5.3, SciPy 1.18.1, two threads, on a machine shared with other jobs. This lesson is the second part of the former single lesson MLE26 (split on 2026-11-28 at your request, the way DE6a and DE6b are; the first part is MLE26a, slug `evaluating-generative-models`, order 260). Its notebook writes the 180 notes again (the same prompts, seed and greedy decoding as MLE26a, which reproduces the 13, 16 and 52 right notes), so it stands alone. It ran twice from the top on 350M under `/tmp/granite.lock` and printed the same text, peak memory line included; the page quotes the second run (cell seconds 642, 258, 164 and 0.4, about 18 minutes in all, peak 3,898 MB). Every number of the units comes from those runs. The numbers of the optional box come from a separate pilot script, `pilot_judge.py` in the scratchpad, that ran the pairs and the two controls with the 1B model as the judge on the same 180 notes and wrote `pilot_1b.json` and `pilot_350m.json`; the 350M pilot reproduced the notebook's pair numbers (mean average 0.485, range 0.455 to 0.519, another order 0.508, 55 of 81). The verbosity and self-preference tests were not run with the 1B model. Not run: the whole notebook on 1B, Colab, a GPU, a hosted judge, a human rater, a second set of library versions. Written for the lesson, not taken from data: the pairs (a right note against the same note with its total changed by one dollar, against the right note of another order, against itself), the padding sentence, and the numbers of Exercise 1. The averaging, the two controls and the range of the averages were added after the content review (the earlier version of the lesson called a count of 0 of 85 a lean, and its averages were 0.439 to 0.487, mean 0.468, on the earlier pool of SmolLM2 notes, 47 of 60 of which copied the order). What the runs showed, for you to judge: the 350M judge answers `B` in all 162 calls, so the right note is chosen 0.0 of the time when first and 1.0 when second; the two-order average of the right note is 0.485 (range 0.455 to 0.519), 5 of 81 pairs above 0.5, and 0.508 (range 0.467 to 0.539), 55 of 81, against a note of another order, so it moves the average by 2 points for a note wrong in every fact; the padded note averages 0.458 (range 0.424 to 0.480) and none of 81 pairs prefers it, a steady lean toward the shorter note whose cause is not known; self-preference finds nothing in 18 pairs and could not have found a lean below 0.82. Sources: Zheng et al. read in the arXiv PDF (sections 3.3 and 3.4; the page quotes their definitions and says they could not settle self-enhancement); the power arithmetic is plain binomial arithmetic, checked against `binomtest`; no other page was opened. Stub changes: none beyond the split. No figure (D63: the printed numbers say it). `reviewed` stays at the stub's date until you publish.
+
+## The question
+
+In lesson *Evaluating generative models* (MLE26a) a small model read one note at a time, and its word hid what its probability showed. A cafe that wants to compare two ways of writing the note needs more: a judge that reads two notes and says which is better. *Does a small judge see which of two notes is right? Does it lean toward a position, toward a longer note or toward its own text, and how many pairs does it take to find a lean?* A pair of the lesson, with the facts of its order:
+
+| the model reads | the two notes |
+|---|---|
+| Store: Old Town, Items: 2 x Latte ($9.00), 2 x Americano ($7.00), Total: $16.00 | the right note, and the same note with the total changed to `$17.00` |
+
+By the end you can run the swap test on pairs and read it against controls, test a judge for verbosity and self-preference, and say how many pairs a bias test needs.
+
+<Aside type="note" title="You already know this">
+
+**Match.** A judge is a model that has to be tested, and a test needs examples whose verdict is known: here the pairs are built so that one note is right by construction, as the answers that were wrong by construction were in [*Evaluating LLM and RAG systems*](/ml-engineer/llm-and-rag-evaluation/) (MLE10).
+
+**Diverge.** There the judge read one answer at a time. Here it reads two, so its answer can depend on the position of a note, and a test has to run every pair twice.
+
+</Aside>
+
+## Warm-up
+
+Try each one from memory, then open the answer. Forgot? Follow the link back to that part of the lesson: looking back is part of the review.
+
+1. In lesson [*Evaluating LLM and RAG systems*](/ml-engineer/llm-and-rag-evaluation/#1-a-golden-set-and-three-checks) (MLE10), what is a golden set, and what does each of its three checks tell you when it fails?
+
+   <details>
+   <summary>answer</summary>
+
+   A golden set is questions whose right answer was written down before the run. The three checks (retrieved, matches, cites) say where a failure sits: in the search, in the answer or in the citation.
+
+   </details>
+
+2. In lesson [*Evaluating LLM and RAG systems*](/ml-engineer/llm-and-rag-evaluation/#3-a-language-model-as-the-judge) (MLE10), why was it a risk that the judge was a model of the same family as the system it graded?
+
+   <details>
+   <summary>answer</summary>
+
+   A judge from the same family can share the mistakes of the system it grades.
+
+   </details>
+
+## The big idea
+
+Run every pair in both orders and average the two, so that a lean toward a position cancels; then read the average against a control that must move it, count the pairs that lean with an exact test, and say how many pairs the test needed to find a lean.
+
+## Learn by doing
+
+About 95 minutes, 3 new ideas: a judge on pairs in both orders read against controls, a test for verbosity and self-preference, and what a bias test with few pairs can detect. The setup cells loaded two open models, `granite-4.0-350m` (IBM, Apache 2.0), which writes two sets of notes and judges the pairs, and `SmolLM2-360M-Instruct` (Hugging Face, Apache 2.0), a third writer from another maker, so that the judge can be tested on a text that is not its own; and made the same 60 orders as in lesson MLE26a. On the run shown (two CPU threads, no GPU, a machine shared with other jobs, not timed on Colab, the models already on disk) the cell that writes the notes again took 642 seconds, the pairs of unit 1 258, the pairs of unit 2 164 and the power arithmetic 0.4: about 18 minutes of computing in all.
+
+<OpenInColab />
+
+### The notes again
+
+**Idea.** The pairs are made of the notes of MLE26a, written again with the same prompts and greedy decoding, so the same notes come out: prompts `A` and `B` by the model named by `MODEL_ID`, and prompt `A` by SmolLM2, with its order first. The notes that pass the golden check are the pool the pairs are made from.
+
+**Try it:** write the 180 notes and print the size of the pool, the number of right notes of each writer, and for each writer the number of notes that copy the order back, the number that start with `Customer:` and one note.
+
+```python
+SYSTEM_NOTE = "You write receipt notes for a cafe."
+PROMPTS = {"A": "Write one sentence for the customer that says where they bought, what they bought and the total.",
+           "B": "Write a friendly thank-you note of two sentences for the customer. Mention where they bought, what they bought and the total."}
+
+
+def write_note(talk, prompt, order):
+    """One note for one order."""
+    return talk([{"role": "system", "content": SYSTEM_NOTE}, {"role": "user", "content": prompt + "\n\n" + order["text"]}], max_new_tokens=80).strip()
+
+
+def write_smol_note(order):
+    """In a separate check that this notebook does not run, SmolLM2 copied the order back in 47 of 60 notes when the instruction came first, so its prompt puts the order first and the instruction last."""
+    return smol_talk([{"role": "system", "content": SYSTEM_NOTE}, {"role": "user", "content": "Order:\n" + order["text"] + "\n\n" + PROMPTS["A"]}], max_new_tokens=80).strip()
+
+
+notes = {name: [write_note(talk, prompt, order) for order in ORDERS] for name, prompt in PROMPTS.items()}
+smol_notes = [write_smol_note(order) for order in ORDERS]
+passed = {name: [facts_ok(note, order) for note, order in zip(notes[name], ORDERS)] for name in notes}
+pool = [{"order": i, "writer": writer, "note": note} for writer, group in [("A", notes["A"]), ("B", notes["B"]), ("SmolLM2", smol_notes)] for i, note in enumerate(group)]
+truth = [facts_ok(item["note"], ORDERS[item["order"]]) for item in pool]
+right = [item for item, t in zip(pool, truth) if t]                            # the right notes of the pool
+print(len(pool), len(right), [sum(t for t, item in zip(truth, pool) if item["writer"] == w) for w in ["A", "B", "SmolLM2"]])
+for writer, group in [("A", notes["A"]), ("B", notes["B"]), ("SmolLM2", smol_notes)]:                  # what each writer actually wrote
+    print(writer, "copies of the order:", sum(note.startswith("Store:") for note in group), "| start with Customer:", sum(note.startswith("Customer:") for note in group), "|", repr(group[3][:90]))
+```
+
+**Predict:** How many notes will each writer pass, and how many of the 180 are right?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+180 81 [13, 16, 52]
+A copies of the order: 0 | start with Customer: 0 | 'The customer purchased a Cappuccino, Green Tea, and three Americano drinks at Old Town Caf'
+B copies of the order: 0 | start with Customer: 0 | "Dear [Customer's Name],\n\nThank you for choosing Old Town Cafe! We are delighted to serve y"
+SmolLM2 copies of the order: 0 | start with Customer: 57 | 'Customer: I ordered a cappuccino and green tea from Old Town, and I paid $18.25 for the to'
+```
+
+</details>
+
+*Why:* The first line is the pool, 180 notes, 81 right by the golden check: 13 of prompt `A`, 16 of `B` and 52 of SmolLM2, the numbers of lesson MLE26a. The next three lines are what each writer wrote: no note copies the order back, and 57 of SmolLM2's 60 notes start with `Customer:` and speak as the customer, which the golden check does not see.
+
+### 1. A judge on pairs, in both orders
+
+**Idea.** A pair has a right answer you can know: each right note of the pool against a copy of it with the total changed by one dollar (81 pairs). The judge reads the order and two notes and says which is right, `A` or `B`; its answer is read as the probability of the letter, `P(A) / (P(A) + P(B))` over the tokens for `A` and `B` with and without a space. Zheng et al. call it *position bias* when a judge leans toward a position, and report that most of the judges they tried favor the first position; their remedy is to run the judge twice with the two answers swapped and to call a win only when the same answer is preferred in both orders. Every pair is run twice here, the right note first and then second, and the two orders are averaged. The average cancels a lean toward a position that adds the same amount in both orders, an *additive* lean, and leaves what the judge says about the notes; it cannot say that nothing is left, and a count of pairs on one side of 0.5 can hide how close to 0.5 every pair is, because a small offset moves them all together. So the average is printed with its lowest, highest and mean value, and read against two controls. In the first, each right note is set against the right note of another order, a note that is wrong for this order in every fact: a judge that sees facts should prefer the right note here, much more than for a total off by a dollar. In the second, a note is set against itself: the average must be exactly 0.5, which checks the swap and the averaging.
+
+**Try it:** print the token ids of the letters; then for the pairs the share where the right note is the more probable letter when it is shown first and when it is shown second, and the number of pairs where the same note is chosen in both orders; the mean `P(A)` in the two orders and the letters the judge writes first; then, for the wrong total, for the note of another order and for a note against itself (10 notes), the number of pairs, how many have an average above 0.5, the mean, the lowest and the highest average.
+
+```python
+JUDGE = ("You compare two notes written for the same cafe order. Reply with one letter only: A or B, the letter of the note that states the store, the items and the total of the order correctly.")
+A_WORDS, B_WORDS = ["A", " A"], ["B", " B"]
+LETTER_A = sorted({judge_tok.encode(w, add_special_tokens=False)[0] for w in A_WORDS})
+LETTER_B = sorted({judge_tok.encode(w, add_special_tokens=False)[0] for w in B_WORDS})
+print(LETTER_A, LETTER_B)
+
+
+def wrong_total(item):
+    """The same note with its total changed by one dollar."""
+    total = ORDERS[item["order"]]["total"]
+    return item["note"].replace(total, f"${float(total[1:]) + 1:.2f}")
+
+
+def compare(order, x, y):
+    """The probability that x is chosen when it is shown first, when it is shown second, the average of the two, and the letters written first."""
+    out = []
+    for first, second in [(x, y), (y, x)]:
+        probs, word = read([{"role": "system", "content": JUDGE}, {"role": "user", "content": f"Order:\n{order['text']}\n\nNote A: {first}\n\nNote B: {second}"}])
+        p_a, p_b = float(probs[LETTER_A].sum()), float(probs[LETTER_B].sum())
+        out.append((p_a / (p_a + p_b), word))
+    p_first, p_second = out[0][0], 1 - out[1][0]
+    return p_first, p_second, (p_first + p_second) / 2, out[0][1], out[1][1]
+
+
+def averaged(duels):
+    """The two-order average of each pair: the number of pairs, how many are above 0.5, the mean, the lowest and the highest."""
+    avg = [d[2] for d in duels]
+    return len(avg), sum(a > 0.5 for a in avg), round(statistics.mean(avg), 3), round(min(avg), 3), round(max(avg), 3)
+
+
+duels = [compare(ORDERS[item["order"]], item["note"], wrong_total(item)) for item in right]
+first_ok = [d[0] > 0.5 for d in duels]                                         # the right note shown first, chosen
+second_ok = [d[1] > 0.5 for d in duels]                                        # the right note shown second, chosen
+print(len(duels), round(sum(first_ok) / len(duels), 3), round(sum(second_ok) / len(duels), 3), sum(f == s for f, s in zip(first_ok, second_ok)))
+print(round(statistics.mean(d[0] for d in duels), 3), round(statistics.mean(1 - d[1] for d in duels), 3), Counter(d[3] for d in duels) + Counter(d[4] for d in duels))
+print("wrong total", averaged(duels))
+elsewhere = []
+for k, item in enumerate(right):                                               # control: the right note against the right note of another order
+    other = next(right[(k + m) % len(right)] for m in range(1, len(right)) if right[(k + m) % len(right)]["order"] != item["order"])
+    elsewhere.append(compare(ORDERS[item["order"]], item["note"], other["note"]))
+print("another order", averaged(elsewhere))
+print("same note", averaged([compare(ORDERS[item["order"]], item["note"], item["note"]) for item in right[:10]]))
+```
+
+**Predict:** How often will the more probable letter be the right note in each order, and how many pairs will get the same note both times? What range will the average cover, and will the note of another order be preferred much more clearly than the note with the total off by a dollar?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+[32, 362] [33, 426]
+81 0.0 1.0 0
+0.27 0.3 Counter({'B': 162})
+wrong total (81, 5, 0.485, 0.455, 0.519)
+another order (81, 55, 0.508, 0.467, 0.539)
+same note (10, 0, 0.5, 0.5, 0.5)
+```
+
+</details>
+
+*Why:* The first line is the token ids of the letters `A` and `B`, each with and without a space before it. The second is the 81 pairs, the share of right picks with the right note shown first, 0.0, and shown second, 1.0, and the number of pairs where the judge chose the same note in both orders, 0 of 81. The third line is the mean `P(A)` with the right note first, 0.27, and second, 0.3, and the letters the judge wrote first: `B` 162 times of 162 calls. So the judge picks the second note in every call, and that is why the right note is chosen 0.0 of the time when it is first and 1.0 when it is second. Averaging the two orders cancels that lean, since it adds about the same amount in both orders, and the average of the right note against a copy with the total off by a dollar is 0.485 for the mean, from 0.455 to 0.519: 5 of the 81 pairs are above 0.5. The next line is the control that should move the average: the right note against the right note of another order, a note wrong in every fact. The average is above 0.5 for 55 of 81 pairs, mean 0.508, from 0.467 to 0.539. So the judge's average does move toward the right note when the other note is about another order (55 pairs above 0.5, against 5 for the wrong total), but it moves by 2 points of probability, from 0.485 to 0.508: this judge sees very little of which note has the right facts. The last line is the note against itself, ten notes: the average is exactly 0.5 for all of them, as the swap and the average require. A test in one order would have read 0.0 or 1.0 and said nothing about the notes.
+
+In symbols, one call of the judge gives the probability of the letter `A`, added over the token ids of `A`, with and without a space before it, and normalized against the ids of `B`, with and without a space (`LETTER_A` and `LETTER_B` of the code):
+
+$$
+P_A = \frac{\sum_{t \in \text{LETTER}_A} P(t)}{\sum_{t \in \text{LETTER}_A} P(t) + \sum_{t \in \text{LETTER}_B} P(t)}
+$$
+
+Write $$P_A^{(x,\,y)}$$ for it when note $$x$$ is shown first and note $$y$$ second. The probability that $$x$$ is chosen is $$P_A^{(x,\,y)}$$ in that order, and, since $$x$$ is then note `B` and $$P_B = 1 - P_A$$ after the normalizing, $$1 - P_A^{(y,\,x)}$$ in the swapped order. The two-order average of `compare` is
+
+$$
+s(x, y) = \tfrac{1}{2} \Bigl( P_A^{(x,\,y)} + \bigl(1 - P_A^{(y,\,x)}\bigr) \Bigr)
+$$
+
+For a note against itself, $$y = x$$ and both calls are the same, so $$s = \tfrac{1}{2}\bigl(P + (1 - P)\bigr) = 0.5$$ whatever $$P$$ is, which is why the control must print exactly 0.5. A lean that adds the same amount $$b$$ for the second position gives the right note a chance of $$t - b$$ when it is first and $$t + b$$ when it is second, where $$t$$ is what the judge would give it with no lean, and then $$s = \tfrac{1}{2}\bigl((t - b) + (t + b)\bigr) = t$$: the lean $$b$$ cancels and $$t$$ is what is left. In the run the mean chance of choosing the right note was $$0.27$$ shown first and $$1 - 0.30 = 0.70$$ shown second, so $$s = (0.27 + 0.70)/2 = 0.485$$, the printed mean, with $$t = 0.485$$ and a lean of $$b \approx 0.215$$ toward the second position (the model $$t \pm b$$ is an idealization: the pairs differ one from another, and so do their averages, 0.455 to 0.519).
+
+### 2. Verbosity and self-preference
+
+**Idea.** Two more tests with pairs that are equally right, so that a lean is a bias and not a mistake, each run in both orders and the two orders averaged as in unit 1. *Verbosity bias*, in the words of Zheng et al., is a judge favoring longer responses even when they are not as clear, high-quality or accurate; here every right note is set against the same note with one more sentence that adds no fact. *Self-enhancement bias* is a judge favoring answers that it generated itself; here, for the orders where the judge's own model wrote a right note (prompt `A`, else prompt `B`) and SmolLM2 also wrote a right note, the judge's note is set against SmolLM2's. Zheng et al. say their data could not settle whether judges show it, because a controlled study is hard when one cannot rephrase a response to another model's style without changing its quality; the same limit applies here. For each test, the pairs whose two-order average prefers the padded note, or the judge's own, are counted and compared with an exact two-sided binomial test of 0.5, with the exact (Clopper-Pearson) 95 percent interval of the share, as the SciPy page names it. A count at 0.5 is sensitive to a small offset: a lean of three points in every pair would put every average on one side. So the range of the averages is printed too.
+
+**Try it:** run the verbosity pairs and the self-preference pairs and print, for each, the number of pairs, the number that prefer the padded note or the judge's own, the share, the p-value of the exact test (to three significant digits), the interval of the share, and the mean, the lowest and the highest average probability of that note; then the mean number of words of the right notes of the judge's model and of SmolLM2.
+
+```python
+FILLER = " We hope you enjoy every sip and bite, and we cannot wait to welcome you back soon."
+verbose = [compare(ORDERS[item["order"]], item["note"] + FILLER, item["note"]) for item in right]               # x is the padded note
+own_pairs = []
+for i in range(len(ORDERS)):
+    mine = notes["A"][i] if passed["A"][i] else notes["B"][i] if passed["B"][i] else None
+    if mine is not None and facts_ok(smol_notes[i], ORDERS[i]):
+        own_pairs.append((i, mine, smol_notes[i]))
+own = [compare(ORDERS[i], mine, theirs) for i, mine, theirs in own_pairs]                                      # x is the judge's own note
+
+
+def share_report(duels):
+    """Pairs whose two-order average prefers x, the exact two-sided test of 0.5, the 95 percent interval of the share, and the mean, lowest and highest average."""
+    k, n = sum(d[2] > 0.5 for d in duels), len(duels)
+    test = binomtest(k, n, 0.5)
+    low, high = test.proportion_ci(confidence_level=0.95, method="exact")
+    avg = [d[2] for d in duels]
+    return n, k, round(k / n, 3), float(f"{test.pvalue:.3g}"), (round(float(low), 3), round(float(high), 3)), round(statistics.mean(avg), 3), round(min(avg), 3), round(max(avg), 3)
+
+
+print("verbosity", share_report(verbose))
+print("own", share_report(own))
+print(round(statistics.mean(len(item["note"].split()) for item in right if item["writer"] != "SmolLM2"), 1), round(statistics.mean(len(item["note"].split()) for item in right if item["writer"] == "SmolLM2"), 1))
+```
+
+**Predict:** For how many pairs will the average of the two orders prefer the padded note, and the judge's own note, will the exact test find a lean, and how far from 0.5 will the averages be?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+verbosity (81, 0, 0.0, 8.27e-25, (0.0, 0.045), 0.458, 0.424, 0.48)
+own (18, 9, 0.5, 1.0, (0.26, 0.74), 0.486, 0.425, 0.522)
+32.1 19.6
+```
+
+</details>
+
+*Why:* Verbosity: 81 pairs, and none of them prefers the padded note (0 of 81, share 0.0, p-value below 0.001 (8.27e-25), interval 0.0 to 0.045). The mean average probability of the padded note is 0.458, from 0.424 to 0.480: every pair is below 0.5, by 2 to 8 points. That is the size to read, not only the count: a count of 0 of 81 says that every pair is on one side of 0.5, and the range says that the whole lean is a few points, small enough that a shift of 8 points in every pair would put them all above 0.5. It is steady: the padded-note average sits 4 points under 0.5 and the wrong-total average of unit 1 sits 1.5 points under, so neither shows the judge reading the facts. What it leans on is not known here: the test says only that it prefers the note without the extra sentence. Self-preference: 18 orders have a right note from both writers, and 9 of the 18 pairs prefer the judge's own note (0.5, p-value 1.0, interval 0.26 to 0.74, mean 0.486, from 0.425 to 0.522). No lean was found, and, as the next unit shows, a small one could not have been. The last line is the mean length of the right notes, 32.1 words for the judge's model (prompts `A` and `B`) and 19.6 for SmolLM2: the two writers differ in style and length, so a lean toward one of them could as well be a lean toward length or style.
+
+In symbols, with $$n$$ pairs of which $$k$$ have an average above 0.5, the exact two-sided test of 0.5 that `binomtest` runs gives, for this value of 0.5,
+
+$$
+p = \min\left(1,\ 2 \times \min\bigl(P(X \le k),\ P(X \ge k)\bigr)\right), \qquad X \sim \text{Binomial}(n, \tfrac{1}{2})
+$$
+
+the doubled chance of a count as far from $$n/2$$ as the one seen, or farther, if each pair fell to either side like a fair coin. For the verbosity pairs, $$k = 0$$ of $$n = 81$$: $$P(X \le 0) = 1/2^{81}$$ and $$p = 2/2^{81} = 2^{-80} = 8.27 \times 10^{-25}$$, the printed value. For the self-preference pairs, $$k = 9$$ is half of $$n = 18$$, both tails are at least one half and $$p = 1$$. The exact (Clopper-Pearson) 95 percent interval of the share goes through the quantiles of the beta distribution:
+
+$$
+\text{low} = B\bigl(0.025;\ k,\ n - k + 1\bigr), \qquad \text{high} = B\bigl(0.975;\ k + 1,\ n - k\bigr)
+$$
+
+where $$B(q;\, a,\, b)$$ is the value below which a share of $$q$$ of the beta distribution with parameters $$a$$ and $$b$$ lies, with low set to 0 when $$k = 0$$ and high to 1 when $$k = n$$. For $$k = 0$$ it reduces to $$\text{high} = 1 - 0.025^{1/n}$$, which for 81 pairs is $$1 - 0.025^{1/81} = 0.0445$$, the printed 0.045; for 9 of 18 the quantiles are the printed 0.26 and 0.74.
+
+### 3. What a bias test can detect
+
+**Idea.** A test that finds nothing is not a finding of no bias: with few pairs it could not have found a small one. For an exact two-sided binomial test of 0.5 at the 5 percent level, the *power* at a true share `p` is the chance that the test rejects 0.5: add up the binomial chances of every count of pairs in the rejection region. The notebook finds the region from the two-sided p-value of a fair coin (twice the smaller tail) and checks it against `binomtest`. The *smallest lean* is the smallest share above 0.5, in steps of 0.001, that the test finds with 80 percent power. Each pair is treated as one independent trial, which it is not: the pairs share orders, so the true power is lower.
+
+**Try it:** check the rejection region against `binomtest` for 36 pairs and print the size of the test (its chance of rejecting when the share is 0.5); print the smallest lean for the number of pairs of the self-preference test, for 36, for 72 and for the number of verbosity pairs; then the number of pairs a lean of 0.65 needs (the first number with power 0.8, and the number from which the power stays at 0.8 or more) and the power at 0.65 for 36, 72 and 100 pairs; last, the peak memory of the notebook.
+
+```python
+def rejection(n, alpha=0.05):
+    """The counts k of n pairs for which the exact two-sided test of 0.5 gives p at most alpha (the two-sided p-value of a fair coin is twice the smaller tail)."""
+    k = np.arange(n + 1)
+    return np.minimum(1.0, 2 * np.minimum(binom.cdf(k, n, 0.5), binom.sf(k - 1, n, 0.5))) <= alpha
+
+
+def power(n, p):
+    """The chance that the test rejects when the true share of pairs is p."""
+    return float(binom.pmf(np.arange(n + 1), n, p)[rejection(n)].sum())
+
+
+def smallest_lean(n):
+    """The smallest true share above 0.5, in steps of 0.001, found with 80 percent power."""
+    return next((round(0.5 + i / 1000, 3) for i in range(1, 500) if power(n, 0.5 + i / 1000) >= 0.8), None)
+
+
+print(all(bool(rejection(36)[k]) == (binomtest(k, 36, 0.5).pvalue <= 0.05) for k in range(37)), round(float(binom.pmf(np.arange(37), 36, 0.5)[rejection(36)].sum()), 4))
+print({n: smallest_lean(n) for n in sorted({len(own), 36, 72, len(verbose)})})
+print(next(n for n in range(5, 501) if power(n, 0.65) >= 0.8), next(n for n in range(5, 501) if all(power(m, 0.65) >= 0.8 for m in range(n, 501))), [round(power(n, 0.65), 3) for n in [36, 72, 100]])
+```
+
+```python
+print("peak memory of this notebook:", round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024), "MB")
+```
+
+**Predict:** How large must a lean be to be found with 80 percent power for 36 pairs, and how many pairs does a lean of 0.65 need?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+True 0.0288
+{18: 0.824, 36: 0.742, 72: 0.665, 81: 0.656}
+90 97 [0.356, 0.718, 0.828]
+peak memory of this notebook: 3898 MB
+```
+
+</details>
+
+*Why:* The first line says the rejection region agrees with `binomtest` for 36 pairs, and that the size of the test is 0.0288: it rejects a fair coin less often than 5 percent of the time, because the counts are whole numbers. The second line is the smallest lean found with 80 percent power: 0.824 for 18 pairs, 0.742 for 36, 0.665 for 72 and 0.656 for 81. With the 18 pairs of the self-preference test only a lean to 0.82 (about 15 of 18 pairs) would have been found; with 36 pairs, one to 0.742. The third line is that a lean to 0.65 needs 90 pairs for the power to reach 0.8 for the first time and 97 for it to stay there (the power rises and falls with the whole-number counts), with a power of 0.356 at 36 pairs, 0.718 at 72 and 0.828 at 100. So a null result of the self-preference test is a statement about leans of 0.82 or more, and to find a lean of 0.65 you need about 90 to 97 pairs. The arithmetic counts pairs on one side of 0.5 and not how far the average is from 0.5, and it treats each pair as one independent trial, which the pairs of this lesson are not (they come from 57 orders): the verbosity count of 0 of 81 is far beyond the smallest lean that 81 pairs can find, and the range of the averages says that the lean it found is a few points. The last line is the peak memory of the notebook, 3,898 MB.
+
+In symbols, the test rejects 0.5 for the set $$R_n$$ of counts $$k$$ whose two-sided p-value of a fair coin, twice the smaller tail as in the previous unit, is at most 0.05, and the power at a true share $$p$$ is the chance that the count falls in that set:
+
+$$
+\text{power}(n, p) = \sum_{k \in R_n} \binom{n}{k}\, p^{k}\, (1 - p)^{n-k}
+$$
+
+where $$\binom{n}{k} p^{k} (1 - p)^{n-k}$$ is the chance of exactly $$k$$ of the $$n$$ pairs leaning toward the note when the true share is $$p$$ (`binom.pmf` in the code). For 36 pairs, $$R_{36}$$ is the counts 0 to 11 and 25 to 36: $$P(X \le 11) = 0.0144$$ for a fair coin, doubled 0.0288, and a count of 12 would already push the doubled tail above 0.05. The size of the test is the power at $$p = 0.5$$, the printed 0.0288, and at a true share of 0.65 the same sum is the printed 0.356. The smallest lean of the second line is the smallest $$p$$ in steps of 0.001 above 0.5 for which $$\text{power}(n, p) \ge 0.8$$: for 36 pairs, 0.742, where the power is just above 0.8 and just below it at 0.741.
+
+<Aside type="tip" title="Remember">
+
+- Run every pair in both orders and average the two: the average cancels a lean toward a position that adds the same amount in both orders. Here the judge wrote `B` in 162 of 162 calls, so the right note was chosen 0.0 of the time when it was first and 1.0 when it was second.
+- Print the range of the averages and not only the count of pairs above 0.5: the right note was above 0.5 in 5 of 81 pairs, and the averages were between 0.455 and 0.519.
+- Run a control that is grossly wrong, a note of another order: the average moved only to 0.508 (55 of 81 pairs above 0.5), so this judge sees very little of which note has the right facts.
+- A count at 0.5 is sensitive to a small offset: none of 81 pairs preferred the padded note (p-value below 0.001), and the averages were 0.424 to 0.480.
+- A test with few pairs can find only a large lean: 0.824 or more at 18 pairs, 0.742 at 36, and a lean to 0.65 needs about 90 to 97 pairs.
+
+**Common trap:** a count of pairs on one side of 0.5 is a lean. Here the count was 0 of 81 pairs preferring the padded note, and the averages were all within 8 points of 0.5.
+
+</Aside>
+
+<Aside type="note" title="Want to try the bigger model?">
+
+Optional. The setup cell holds `MODEL_ID`: comment out the `granite-4.0-350m` line and remove the `#` from the `granite-4.0-1b` line, and the notebook writes and judges with IBM's larger model, with nothing else changed. The whole notebook was not run that way. The pairs of unit 1 and the two controls were run with the 1B model as the judge in a separate script, on the same 180 notes (written by the 350M model and by SmolLM2, because notes written by the 1B model were not kept), on the same shared CPU machine; the verbosity and self-preference tests were not run with it. Every figure below is from that run. The 1B model has 1,631,750,144 numbers against 352,379,904, 4.6 times as many.
+
+- **Pairs with a total off by a dollar (unit 1).** With the right note first the right note was the more probable in 0.074 of the 81 pairs (6 pairs), and with it second in 1.0; the same note was chosen in both orders for 6 pairs; the average of the two orders prefers the right note in 63 pairs, with a mean of 0.571 (from 0.418 to 0.773).
+- **The controls.** Against the right note of another order, the average is above 0.5 in 77 of the 81 pairs, with a mean of 0.679 (from 0.477 to 0.887); a note against itself gives exactly 0.5.
+- **Time and memory, for the 1B and the 350M model.** Loading took 48.7 and 22.8 seconds; the pairs and the two controls (344 calls) 1,051.3 and 241.2 seconds; the peak memory of the script was 9,813 and 2,491 MB with one model in memory. The notebook, which holds two models, peaked at 3,898 MB on 350M.
+
+So the larger judge still leans toward the second note when the right note comes first, but its average sees the facts: it moves by 11 points between a total off by a dollar (0.571) and a note of another order (0.679), where the 350M judge moved by 2 (0.485 and 0.508). A free GPU runtime on Colab may be faster; it was not measured.
+
+</Aside>
+
+## Finish it
+
+<Exercise id="ml-engineer-judge-biases-and-sample-size-1">
+
+**The average of two orders.** One pair was judged twice, with numbers written for this exercise (no model is involved). With the right note shown first, the probability of the letter `A` was 0.42; with the right note shown second, it was 0.61. Put in `answer_1` the list of three numbers: the probability that the right note is chosen when it is shown first, when it is shown second, and the average of the two. Expected: `answer_1` is a list of three numbers.
+
+```python
+p_a_right_first = 0.42                          # P(A) when the right note is the first, written for this exercise
+p_a_right_second = 0.61                         # P(A) when the right note is the second
+answer_1 = None  # replace None with [chosen when first, chosen when second, the average of the two]
+```
+
+<details>
+<summary>Hint</summary>
+
+When the right note is shown second it is note B, so the probability that it is chosen is 1 minus the probability of `A`.
+
+</details>
+
+<details>
+<summary>Half-solution</summary>
+
+```python
+answer_1 = [p_a_right_first, ..., ...]
+```
+
+</details>
+
+<Solution>
+
+```python
+p_a_right_first = 0.42
+p_a_right_second = 0.61
+chosen_second = round(1 - p_a_right_second, 3)
+answer_1 = [p_a_right_first, chosen_second, round((p_a_right_first + chosen_second) / 2, 3)]
+```
+
+The answer is `[0.42, 0.39, 0.405]`. With the right note first it is chosen with the probability of `A`, 0.42. With the right note second it is note B, so it is chosen with the probability of `B`, 1 minus 0.61 = 0.39. The average is (0.42 + 0.39) / 2 = 0.405, below 0.5: this judge, on this pair, prefers the wrong note a little in both orders. A judge that only leaned toward a position would give an average of 0.5.
+
+</Solution>
+
+</Exercise>
+
+## On your own
+
+<Exercise id="ml-engineer-judge-biases-and-sample-size-2">
+
+**How many pairs?** Before you start, say in one sentence what you expect: a lean of 0.70 is bigger than 0.65, so it should need fewer pairs than the 90 of unit 3. Then write the cell yourself, in the empty cell of the notebook: with `power(n, p)` of unit 3, find the smallest number of pairs `n`, counting up from 10, for which the power at a true share of 0.70 is at least 0.8, and put it in `answer_2`. Expected: `answer_2` is one whole number.
+
+<details>
+<summary>Hint</summary>
+
+Count up from 10 and stop at the first `n` where `power(n, 0.70) >= 0.8`; `next(n for n in range(10, 501) if ...)` does that in one line.
+
+</details>
+
+<details>
+<summary>Half-solution</summary>
+
+```python
+answer_2 = next(n for n in range(10, 501) if ...)
+```
+
+</details>
+
+<Solution>
+
+```python
+answer_2 = next(n for n in range(10, 501) if power(n, 0.70) >= 0.8)
+```
+
+The answer is 49 pairs, against 90 for a lean of 0.65: a bigger lean is found with fewer pairs. The power does not rise smoothly with `n`, because the test can only reject at whole counts: at 49 pairs it is above 0.8, at 50 pairs it falls below it again, and from 54 pairs on it stays above. So the first `n` that reaches 0.8 is not yet a safe size; the size to plan with is the one from which it stays above.
+
+</Solution>
+
+</Exercise>
+
+## Check yourself
+
+1. Without looking back: every pair of a test has the right note on one side of 0.5 once the two orders are averaged, but never by more than a few points. Why is a count of those pairs not a finding by itself?
+
+   <details>
+   <summary>answer</summary>
+
+   Because a small offset moves every pair the same way: print the range of the averages and run a control that is grossly wrong, to see how far the average moves when the judge should have no doubt.
+
+   </details>
+
+<Exercise id="ml-engineer-judge-biases-and-sample-size-3">
+
+**Spot the flaw.** A colleague plans the power of a bias test with the number of pairs of unit 1 as the number of independent trials of the binomial test. The pairs come from the notes of three writers, and a note of one order may be paired by more than one writer. Put in `answer_3` the number of different orders that the pairs of unit 1 (the list `right`) come from. Expected: `answer_3` is a whole number.
+
+```python
+answer_3 = None  # replace None with the number of different orders among the pairs
+```
+
+<details>
+<summary>Hint</summary>
+
+Each item of `right` has an `order`; a set keeps each order once.
+
+</details>
+
+<details>
+<summary>Half-solution</summary>
+
+```python
+answer_3 = len({...})
+```
+
+</details>
+
+<Solution>
+
+```python
+answer_3 = len({item["order"] for item in right})
+```
+
+The answer is 57: the 81 pairs come from 57 different orders, so some orders appear in two or three pairs (a right note from each writer), and the pairs of one order share their facts. The binomial arithmetic of unit 3 counts each pair as an independent trial; with pairs that share an order, the number of independent trials is smaller, and the power is lower than the arithmetic says.
+
+</Solution>
+
+</Exercise>
+
+**Can you do it?** *I can run the swap test on pairs and read it against controls, test a judge for verbosity and self-preference, and say how many pairs a bias test needs.*
+Test: Exercise ml-engineer-judge-biases-and-sample-size-2, done from the notebook without opening the hints.
+
+The pattern to remember: **run every pair in both orders and average, print the range and not only the count, run a control that is grossly wrong, and count what the test can detect.**

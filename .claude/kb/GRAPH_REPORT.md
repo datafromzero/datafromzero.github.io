@@ -5,39 +5,39 @@ Lookup: `node scripts/kb.mjs query <terms>` | `path <a> <b>` | `explain <id>`. I
 
 ## Summary
 
-- 1797 nodes, 2392 edges, 218 communities (704 isolated nodes).
-- Nodes: agent 8, build plan 9, component 46, config 10, content 312, content-type 5, decision 68, dependency 26, design-section 15, doc 43, i18n 6, layout 1, module 34, npm-script 31, page 7, research-section 500, rule 11, script 209, skill 1, spec-section 25, starlight-component 6, style 9, symbol 401, template 2, token 12.
-- Edges: defines 401, imports 56, mentions 1216, overrides 6, references 33, runs 18, specified-by 4, uses 614, uses-token 39, validated-by 5.
+- 1799 nodes, 2435 edges, 216 communities (696 isolated nodes).
+- Nodes: agent 8, build plan 9, component 46, config 10, content 313, content-type 5, decision 69, dependency 26, design-section 15, doc 43, i18n 6, layout 1, module 34, npm-script 31, page 7, research-section 500, rule 11, script 209, skill 1, spec-section 25, starlight-component 6, style 9, symbol 401, template 2, token 12.
+- Edges: defines 401, imports 56, mentions 1226, overrides 6, references 33, runs 18, specified-by 4, uses 647, uses-token 39, validated-by 5.
 
 ## God nodes (highest degree)
 
 | # | Node | Type | Degree | Location |
 |---|---|---|---|---|
-| 1 | `src/components/content/Solution.astro` | component | 207 | src/components/content/Solution.astro:1 |
-| 2 | `src/components/content/Exercise.astro` | component | 206 | src/components/content/Exercise.astro:1 |
+| 1 | `src/components/content/Solution.astro` | component | 216 | src/components/content/Solution.astro:1 |
+| 2 | `src/components/content/Exercise.astro` | component | 215 | src/components/content/Exercise.astro:1 |
 | 3 | `D41` Lesson step-by-step figures | decision | 111 | SPEC.md:68 |
-| 4 | `src/components/content/OpenInColab.astro` | component | 78 | src/components/content/OpenInColab.astro:1 |
-| 5 | `.claude/HANDOFF.md` | doc | 75 | .claude/HANDOFF.md:1 |
+| 4 | `src/components/content/OpenInColab.astro` | component | 87 | src/components/content/OpenInColab.astro:1 |
+| 5 | `.claude/HANDOFF.md` | doc | 77 | .claude/HANDOFF.md:1 |
 | 6 | `src/components/content/RunSQL.astro` | component | 73 | src/components/content/RunSQL.astro:1 |
-| 7 | `src/components/content/Term.astro` | component | 59 | src/components/content/Term.astro:1 |
+| 7 | `src/components/content/Term.astro` | component | 65 | src/components/content/Term.astro:1 |
 | 8 | `astro.config.mjs` | config | 50 | astro.config.mjs:1 |
-| 9 | `agent:LESSON-STANDARD` | agent | 45 | .claude/agents/LESSON-STANDARD.md:1 |
-| 10 | `.claude/MISTAKES.md` | doc | 42 | .claude/MISTAKES.md:1 |
+| 9 | `.claude/MISTAKES.md` | doc | 46 | .claude/MISTAKES.md:1 |
+| 10 | `agent:LESSON-STANDARD` | agent | 46 | .claude/agents/LESSON-STANDARD.md:1 |
 | 11 | `D64` Learner progress in the brows… | decision | 36 | SPEC.md:90 |
-| 12 | `S6` Authoring components | spec-section | 33 | SPEC.md:292 |
+| 12 | `S6` Authoring components | spec-section | 33 | SPEC.md:293 |
 | 13 | `src/site.ts` | module | 33 | src/site.ts:1 |
 | 14 | `D42` In-page SQL runner | decision | 32 | SPEC.md:69 |
-| 15 | `S3.1` Route map | spec-section | 32 | SPEC.md:116 |
+| 15 | `S3.1` Route map | spec-section | 32 | SPEC.md:117 |
 
 ## Communities
 
 Label propagation; each community is named by its top-degree node.
 
-- **C1 Solution** (214): src/components/content/Solution.astro; src/components/content/Exercise.astro; src/components/content/OpenInColab.astro; src/components/content/RunSQL.astro; src/components/content/Term.astro; src/content/docs/core/designing-a-star-schema.mdx
-- **C2 HANDOFF.md** (39): .claude/HANDOFF.md; agent:LESSON-STANDARD LESSON-STANDARD; D42 In-page SQL runner; D44 Stage cheatsheets; a math block i…; S7 Datasets; S5.1 Lesson (`src/content/docs/{stage}…
-- **C3 career-route.ts** (30): src/lib/career-route.ts; pkg:@astrojs/starlight; D69 Completion page, unverified; scripts/career-route.ts; src/pages/sql/playground.astro; src/pages/completion.astro
+- **C1 Solution** (223): src/components/content/Solution.astro; src/components/content/Exercise.astro; src/components/content/OpenInColab.astro; src/components/content/RunSQL.astro; src/components/content/Term.astro; src/content/docs/core/designing-a-star-schema.mdx
+- **C2 HANDOFF.md** (57): .claude/HANDOFF.md; agent:LESSON-STANDARD LESSON-STANDARD; D42 In-page SQL runner; S3.1 Route map; D44 Stage cheatsheets; a math block i…; S7 Datasets
+- **C3 career-route.ts** (24): src/lib/career-route.ts; src/lib/career-route.ts#AE_BACK; src/lib/career-route.ts#AE_DA; src/lib/career-route.ts#AE_DBT; src/lib/career-route.ts#AE_SETUP; src/lib/career-route.ts#AeRoute
 - **C4 progress.ts** (21): src/lib/progress.ts; src/lib/progress.ts#DONE_KEY; src/lib/progress.ts#LAST_KEY; src/lib/progress.ts#Last; src/lib/progress.ts#MAX_DONE; src/lib/progress.ts#MAX_RAW
-- **C5 README.md** (20): design/README.md; src/styles/tokens.css; S10 Design & motion; D9 Theme; D51 Math in lessons; src/styles/sql-runner.css
+- **C5 README.md** (20): design/README.md; src/styles/tokens.css; S10 Design & motion; D51 Math in lessons; D9 Theme; src/styles/sql-runner.css
 - **C6 MISTAKES.md** (19): .claude/MISTAKES.md; README.md; CLAUDE.md; CHANGELOG.md; SPEC.md; agent:spec-reviewer spec-reviewer
 - **C7 track-skills.ts** (19): src/data/track-skills.ts; D50 Choose your track; src/components/project/TrackChooser.astro; src/data/track-skills.ts#AXES; src/data/track-skills.ts#Axis; src/data/track-skills.ts#AxisId
 - **C8 Tech stack** (18): S2 Tech stack; S4 Information architecture; S1 Decision record; S3 URL contract; research/issues/61-python-for-data-stage-check-sql-bridge-traps-and-the-colab-d.md; research/issues/32-career-quiz-data-careers.md
@@ -50,18 +50,18 @@ Label propagation; each community is named by its top-degree node.
 
 Edges that cross communities, lowest combined degree first (peripheral nodes bridging topics).
 
-- `ctype:career` -specified-by-> `S5.4` (C92 to C90, src/lib/content-schemas.ts:98)
-- `scripts/animations/concept-columnar-scan.mjs` -mentions-> `D4` (C109 to C2, scripts/animations/concept-columnar-scan.mjs:2)
+- `ctype:career` -specified-by-> `S5.4` (C88 to C86, src/lib/content-schemas.ts:98)
+- `scripts/animations/concept-columnar-scan.mjs` -mentions-> `D4` (C105 to C2, scripts/animations/concept-columnar-scan.mjs:2)
 - `research/curriculum/02-syllabus-inventory.md` -mentions-> `D3` (C6 to C49, research/curriculum/02-syllabus-inventory.md:319)
-- `scripts/animations/concept-join.mjs` -mentions-> `scripts/make-animation.mjs` (C137 to C24, scripts/animations/concept-join.mjs:1)
-- `src/scripts/run-sql.ts` -mentions-> `src/scripts/sql-block.ts` (C218 to C83, src/scripts/run-sql.ts:2)
-- `src/layouts/HomeLayout.astro` -mentions-> `src/components/starlight/ThemeProvider.astro` (C201 to C198, src/layouts/HomeLayout.astro:39)
-- `M8` -mentions-> `D24` (C87 to C6, CLAUDE.md:73)
+- `src/pages/excel/cheatsheet.astro` -mentions-> `src/data/cheatsheets/excel.ts` (C2 to C196, src/pages/excel/cheatsheet.astro:3)
+- `src/pages/python/cheatsheet.astro` -mentions-> `src/data/cheatsheets/python.ts` (C2 to C197, src/pages/python/cheatsheet.astro:3)
+- `scripts/animations/concept-join.mjs` -mentions-> `scripts/make-animation.mjs` (C133 to C24, scripts/animations/concept-join.mjs:1)
+- `src/scripts/run-sql.ts` -mentions-> `src/scripts/sql-block.ts` (C216 to C78, src/scripts/run-sql.ts:2)
+- `src/layouts/HomeLayout.astro` -mentions-> `src/components/starlight/ThemeProvider.astro` (C199 to C194, src/layouts/HomeLayout.astro:39)
+- `M8` -mentions-> `D24` (C83 to C6, CLAUDE.md:73)
 - `DG5:5a-bottom-taskbar-every-page-spec-d31-d35` -mentions-> `D37` (C37 to C60, design/README.md:181)
-- `R7` -mentions-> `src/scripts/run-sql.ts` (C29 to C218, CLAUDE.md:39)
-- `scripts/animations/concept-loss-bowl.mjs` -mentions-> `scripts/lib/project3d.mjs` (C145 to C32, scripts/animations/concept-loss-bowl.mjs:2)
-- `M6` -mentions-> `D27` (C64 to C59, CLAUDE.md:69)
-- `scripts/check-placeholders.mjs` -mentions-> `D18` (C191 to C2, scripts/check-placeholders.mjs:2)
+- `M6` -mentions-> `D26` (C2 to C79, CLAUDE.md:69)
+- `R7` -mentions-> `src/scripts/run-sql.ts` (C29 to C216, CLAUDE.md:39)
 
 ## Decisions (SPEC §1)
 
@@ -135,23 +135,24 @@ Edges that cross communities, lowest combined degree first (peripheral nodes bri
 | D65 | Lesson durations from a model | `duration` is no longer a guess: `scripts/lesson-duration.mjs` estima… | SPEC.md:93 §5.1 |
 | D68 | Glossary | A glossary of 69 plain-English words that recur across the roadmap, o… | SPEC.md:94 §3.1 §5.3 §6 |
 | D69 | Completion page, unverified | Each career page ends with a box "What you finish with", and `/comple… | SPEC.md:95 §15 §3.1 |
+| D70 | Why it works blocks | A lesson unit may end with one collapsed block, "Why it works (option… | SPEC.md:96 |
 
 ## CONTRACT sections
 
-- §3 URL contract — SPEC.md:114-169 (includes §3.1, §3.2, §3.3, §3.4)
-- §5 Content model — SPEC.md:193-291 (includes §5.1, §5.2, §5.3, §5.4)
-- §6 Authoring components — SPEC.md:292-331 (includes §6.4)
-- §7 Datasets — SPEC.md:332-365
+- §3 URL contract — SPEC.md:115-170 (includes §3.1, §3.2, §3.3, §3.4)
+- §5 Content model — SPEC.md:194-292 (includes §5.1, §5.2, §5.3, §5.4)
+- §6 Authoring components — SPEC.md:293-332 (includes §6.4)
+- §7 Datasets — SPEC.md:333-366
 
 ## Where is…
 
 term: id — file:line
 
 - draft: `R:issues/29-a-short-history-of-data-homepage-slider#method-and-verdict-on-the-draft` — research/issues/29-a-short-history-of-data-homepage-slider.md:18
-- prerequisites: `S5.1` — SPEC.md:207
+- prerequisites: `S5.1` — SPEC.md:208
 - redirect: `src/redirects.ts` — src/redirects.ts:1
 - trailing slash: `scripts/animations/concept-claim-trail.mjs` — scripts/animations/concept-claim-trail.mjs:1
-- slug: `S3.2` — SPEC.md:150
+- slug: `S3.2` — SPEC.md:151
 - glossary: `src/lib/glossary.ts` — src/lib/glossary.ts:1
 - dataset: `R:issues/88-working-with-ai-in-data-work-capability-map-failure-taxonomy#7-planted-error-exercises-on-the-caf-dataset-recommendation` — research/issues/88-working-with-ai-in-data-work-capability-map-failure-taxonomy.md:117
 - citation: `src/lib/citation.ts#Citation` — src/lib/citation.ts:21
@@ -181,13 +182,13 @@ term: id — file:line
 - mdx: `pkg:@astrojs/mdx` — package.json:46
 - auto-import: `pkg:astro-auto-import` — package.json:60
 - deploy: `.github/workflows/deploy.yml` — .github/workflows/deploy.yml:1
-- quality gates: `S12` — SPEC.md:432
+- quality gates: `S12` — SPEC.md:433
 - cspell: `pkg:cspell` — package.json:68
 - markdownlint: `pkg:markdownlint-cli2` — package.json:33
-- migration: `S14` — SPEC.md:503
+- migration: `S14` — SPEC.md:504
 - license: `R:issues/52-sql-core-academic-depth-interleaved-with-query-practice#5-citation-and-license-rules-for-whoever-builds-this` — research/issues/52-sql-core-academic-depth-interleaved-with-query-practice.md:71
 - changelog: `scripts/check-changelog.ts` — scripts/check-changelog.ts:1
-- zenodo: `S9` — SPEC.md:382
+- zenodo: `S9` — SPEC.md:383
 - reduced motion: `src/scripts/home/motion.ts` — src/scripts/home/motion.ts:1
 - nav: `src/components/home/Nav.astro` — src/components/home/Nav.astro:1
 - hero: `src/components/home/Hero.astro` — src/components/home/Hero.astro:1

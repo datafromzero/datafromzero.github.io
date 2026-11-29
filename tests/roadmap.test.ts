@@ -33,6 +33,8 @@ describe('lessonCode', () => {
 		assert.equal(lessonCode('data-engineer', 60), 'DE6a');
 		assert.equal(lessonCode('data-engineer', 65), 'DE6b');
 		assert.equal(lessonCode('data-engineer', 255), 'DE25b');
+		assert.equal(lessonCode('ml-engineer', 260), 'MLE26a');
+		assert.equal(lessonCode('ml-engineer', 265), 'MLE26b');
 		assert.equal(lessonCode('python', 220), 'P22a');
 	});
 	test('SPLITS lists exactly the bands of ten that hold more than one lesson', () => {

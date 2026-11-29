@@ -1,0 +1,479 @@
+---
+id: ml-engineer-embeddings-and-semantic-search-in-depth
+title: Embeddings and semantic search in depth
+short_title: Semantic search in depth
+description: Compare scores, indexes and chunk sizes on the retrieval corpus of lesson MLE9, measure recall against exact search, and read the questions a search misses.
+stage: ml-engineer
+order: 250
+level: advanced
+duration: 80
+objectives:
+  - Say what cosine, dot product and distance rank, and when they agree
+  - Build a small approximate index and measure its recall at 10 against exact search
+  - Compare chunk sizes under one budget of tokens instead of one top k
+  - Read the misses of a search by where the first right chunk ranks
+prerequisites:
+  - ml-engineer-rag-retrieval-pipeline
+  - ml-engineer-text-embeddings-and-transformers
+notebook: notebooks/ml-engineer/ml-engineer-embeddings-and-semantic-search-in-depth.ipynb
+reviewed: 2026-11-28
+sources:
+  - title: 'Sentence Transformers documentation: Semantic Textual Similarity, the similarity functions (accessed 2026-11-28)'
+    url: https://www.sbert.net/docs/sentence_transformer/usage/semantic_textual_similarity.html
+  - title: 'Model card: sentence-transformers/all-MiniLM-L6-v2, training and the 256-word-piece limit (accessed 2026-11-28)'
+    url: https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2
+  - title: 'Faiss README, Meta Fundamental AI Research: what the library is and its license (accessed 2026-11-28)'
+    url: https://github.com/facebookresearch/faiss
+  - title: 'Malkov and Yashunin, Efficient and robust approximate nearest neighbor search using Hierarchical Navigable Small World graphs, arXiv:1603.09320, abstract (accessed 2026-11-28)'
+    url: https://arxiv.org/abs/1603.09320
+  - title: 'scikit-learn documentation: sklearn.cluster.KMeans (accessed 2026-11-28)'
+    url: https://scikit-learn.org/stable/modules/generated/sklearn.cluster.KMeans.html
+status: draft
+---
+
+TODO(owner): Draft written by the team (D24); the owner edits and approves. Environment: a Colab notebook on a free CPU runtime (D60), because the lesson is many small measurements on one corpus. What ran: the whole notebook from the top with the solutions injected, on a 4-core Linux machine with two CPU threads (sentence-transformers 6.3.0, transformers 5.24.1, scikit-learn 1.9.1, faiss-cpu 1.16.0); peak memory about 1.6 GB, and embedding the 2,316 paragraphs of the pool takes about 22 seconds. What did not run: Colab, a GPU, Windows and macOS, any index on a corpus of millions (the 200,000 random vectors of unit 2 are for timing only). The corpus is the one of lesson MLE9 (eight SQL lessons, tag `v1.0.0`) plus every other published lesson of the SQL, Excel and Python stages of the same tag, 80 lessons, as paragraphs nobody asks about; paragraphs that occur twice were kept once, because two copies tie in every ranking. Makers checked: Faiss is developed at Meta's Fundamental AI Research group, MIT license (its README), and the `faiss-cpu` wheel's package page names "Meta AI Research" as the author; scikit-learn is a community project (BSD); the encoder is `sentence-transformers/all-MiniLM-L6-v2` (Apache 2.0, as in lesson MLE7). HNSW is the method of the arXiv paper cited, which the lesson uses through Faiss. Every maker was checked against the D62 list.
+
+## The question
+
+The help box of lesson MLE9 found the paragraph that answers a question for 12 of 16 questions with chunks of 120 words, using one matrix product. Three choices stayed open: *which score does that product compute and does its length matter, what would an index save and what would it lose, and are chunk sizes compared fairly when each gets the same top 3 but a different number of tokens?* Four of the 16 questions:
+
+| question | answered by |
+|---|---|
+| What is a CTE? | ctes |
+| How many orders does store 2 have in all? | group-by-having |
+| Why does BETWEEN miss orders placed on the last day of a month? | dates-and-time |
+| What does CASE return when no WHEN is true and there is no ELSE? | case-expressions |
+
+By the end you can say what cosine, a dot product and a distance rank and when they agree, build a small approximate index and measure its recall against exact search, compare chunk sizes at one budget of tokens, and read a search's misses by where the first right chunk ranks.
+
+<Aside type="note" title="You already know this">
+
+**Match.** In *A retrieval pipeline: chunk, embed, search, answer with citations* (MLE9) a search was the cosine of the question with every chunk, one matrix product, and `hits` counted the questions whose answer phrase was in the top 3 chunks: 12 of 16 with chunks of 120 words. Every unit here reuses that corpus, those questions and that count.
+
+**Diverge.** There the product was used. Here it is taken apart (what it ranks), replaced (by an index that compares fewer vectors) and judged by a fairer measure (tokens spent, not chunks taken).
+
+</Aside>
+
+## Warm-up
+
+Try each one from memory, then open the answer. Forgot? Follow the link back to that part of the lesson: looking back is part of the review.
+
+1. In lesson [*A retrieval pipeline: chunk, embed, search, answer with citations*](/ml-engineer/rag-retrieval-pipeline/#1-chunk-size) (MLE9), which chunk size found the most answers in the top 3, and what did the largest size cost?
+
+   <details>
+   <summary>answer</summary>
+
+   Chunks of 120 words, 12 of the 16 questions. Chunks of 400 words found 11 and put 1,364 tokens of context in the top 3, 3.6 times as many as the 375 of the 120-word chunks.
+
+   </details>
+
+2. In lesson [*A retrieval pipeline: chunk, embed, search, answer with citations*](/ml-engineer/rag-retrieval-pipeline/#2-embed-and-search) (MLE9), the encoder gives every vector length 1. Write the line that gives the cosine of one question with every chunk, for the matrix `VECTORS` of chunk vectors, a question `question` and the encoder `emb`.
+
+   <details>
+   <summary>answer</summary>
+
+   `scores = VECTORS @ emb.encode([question])[0]`: with unit-length vectors the cosine is the dot product, one matrix product.
+
+   </details>
+
+## The big idea
+
+A semantic search ranks paragraphs by a score between vectors, an index trades some of its answers for fewer comparisons, and chunk sizes can only be compared at equal cost.
+
+## Learn by doing
+
+About 80 minutes, 3 new ideas: what the score ranks, an approximate index and its recall, a budget of tokens. The setup cells read the corpus of lesson MLE9 (eight SQL lessons; if a download stops with a message about 429, too many requests, wait a minute and run the cell again; a clone of the repository can be used instead of the download, and its copy of the lessons may differ slightly from the tag, so numbers can differ a little), its 16 questions with their answer phrases and its 8 traps, added every other published lesson of the SQL, Excel and Python stages as `POOL` (2,316 paragraphs, 87,299 words, after the 38 paragraphs that occur twice were dropped), embedded the pool once with `all-MiniLM-L6-v2` (22 seconds on two CPU threads), and defined `make_chunks` and `rank_hits`, the count of questions whose answer phrase is among the top `k` chunks of a score matrix. A second encoder `raw` is the same transformer and pooling without the last step, which scales every vector to length 1.
+
+<OpenInColab />
+
+### 1. Cosine, dot product and length
+
+**Idea.** The *cosine* of two vectors depends only on the angle between them. The *dot product* is the cosine times the two lengths, and the Euclidean *distance* squared is the sum of the two lengths squared minus twice that product. For two vectors of length 1 all three give the same order: the dot product is the cosine, and the squared distance is 2 minus twice the cosine. The model card of `all-MiniLM-L6-v2` says it was fine-tuned by computing the cosine similarity of sentence pairs, and the Sentence Transformers page lists cosine as the default similarity, with dot product and distance as options. The model's last step makes every vector length 1, so that choice does not matter there. With vectors that keep their length it does.
+
+**Try it:** embed the 80 chunks of 120 words and the 16 questions twice, with the normal encoder and with `raw`; print the lengths of the raw chunk vectors, check that the three scores agree on unit-length vectors, and count the questions whose best chunk changes with the dot product of the raw vectors and with the distance, and the questions found in the top 3 for each.
+
+```python
+CHUNKS = make_chunks(120)
+chunk_texts = [chunk[2] for chunk in CHUNKS]
+V, V_raw = emb.encode(chunk_texts), raw.encode(chunk_texts)
+Q, Q_raw = emb.encode(QUESTIONS), raw.encode(QUESTIONS)
+lengths = np.linalg.norm(V_raw, axis=1)
+print(len(CHUNKS), round(float(lengths.min()), 2), round(float(np.median(lengths)), 2), round(float(lengths.max()), 2))
+cosine = Q @ V.T                                                              # unit-length vectors: the dot product is the cosine
+dot_raw = Q_raw @ V_raw.T                                                     # the dot product when the vectors keep their length
+distance = -np.linalg.norm(Q[:, None, :] - V[None, :, :], axis=2)             # minus the distance, so that the largest score is the nearest
+print(float(np.abs(cosine - (Q_raw / np.linalg.norm(Q_raw, axis=1, keepdims=True)) @ (V_raw / lengths[:, None]).T).max()) < 1e-5)
+print(float(np.abs(distance ** 2 - (2 - 2 * cosine)).max()) < 1e-5)
+print("best chunk differs from the cosine for", int((dot_raw.argmax(1) != cosine.argmax(1)).sum()), "questions with the dot product,",
+      int((distance.argmax(1) != cosine.argmax(1)).sum()), "with the distance")
+print("hits in the top 3:", rank_hits(cosine, CHUNKS), rank_hits(dot_raw, CHUNKS), rank_hits(distance, CHUNKS))
+```
+
+**Predict:** How different are the lengths of the raw chunk vectors? For how many of the 16 questions does the dot product of the raw vectors pick another best chunk than the cosine, and how many questions find their phrase in the top 3 for each score?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+80 1.86 2.21 3.2
+True
+True
+best chunk differs from the cosine for 8 questions with the dot product, 0 with the distance
+hits in the top 3: 12 12 12
+```
+
+</details>
+
+*Why:* The first line is the 80 chunks and the shortest, the median and the longest raw vector: 1.86, 2.21 and 3.2, the longest 1.7 times the shortest. The next two lines are `True`: the cosine of the raw vectors equals the dot product of the normal ones, and the squared distance equals 2 minus twice the cosine, in every pair. So distance and cosine give one order, and for 0 of 16 questions does the best chunk change. The dot product of the raw vectors mixes the angle with the lengths, and for 8 of the 16 questions another chunk comes first. The last line shows what it did to the answers: 12 questions find their phrase in the top 3 under all three scores, so here the lengths reordered the list without losing the answer. That is one corpus and 16 questions. The rule is to give a search one score on purpose: normalize, then the dot product is the cosine, or use the cosine.
+
+In symbols, for two vectors $$u$$ and $$v$$ with lengths $$\lVert u \rVert$$ and $$\lVert v \rVert$$,
+
+$$
+\cos(u, v) = \frac{u \cdot v}{\lVert u \rVert\, \lVert v \rVert}, \qquad \lVert u - v \rVert^{2} = \lVert u \rVert^{2} + \lVert v \rVert^{2} - 2\, u \cdot v
+$$
+
+where $$u \cdot v$$ is the dot product, the sum of the products of the numbers in the same place, which equals $$\lVert u \rVert\, \lVert v \rVert \cos(u, v)$$. When both lengths are 1 the first gives $$u \cdot v = \cos(u, v)$$ and the second gives $$\lVert u - v \rVert^{2} = 1 + 1 - 2\cos(u, v) = 2 - 2\cos(u, v)$$: the larger the cosine, the smaller the distance, one order, the two `True` lines. For a raw question vector, the length $$\lVert q \rVert$$ is the same for every chunk, so the dot product ranks the chunks by $$\lVert v \rVert \cos(q, v)$$: two chunks at the same angle to the question differ by their lengths, and the longest raw vector of the run, 3.2, scores $$3.2 / 1.86 = 1.7$$ times as high as the shortest, 1.86, which is why the best chunk changed for 8 of the 16 questions. The product `Q @ V.T` is the cosine only because `V` and `Q` were scaled to length 1 first.
+
+### 2. Exact search, approximate search, and recall
+
+**Idea.** *Exact* search compares the query with every vector: one matrix product, which grows with the number of vectors. An *approximate* index looks at some of them and may miss a true neighbor. Its quality is *recall at 10*: the share of the exact top 10 that the index also returns. The simplest index groups the vectors: `KMeans` (scikit-learn: it clusters data around centers, and its inertia is the sum of squared distances to the nearest center) puts the pool in 32 clusters; a search finds the `nprobe` clusters whose centers score highest for the query and compares the query only with the vectors inside them. Faiss, in its README's words a library for efficient similarity search and clustering of dense vectors, developed primarily at Meta's Fundamental AI Research group, offers this and other indexes, among them HNSW, a layered graph of neighbors (the abstract of Malkov and Yashunin describes a multi-layer structure of proximity graphs).
+
+**Try it:** build the 32-cluster index over the pool, run 65 queries (the 16 questions, the 8 traps and the section headings of the eight lessons) and print the recall at 10 and the share of the pool compared for 1, 2, 4, 8, 16 and 32 clusters.
+
+```python
+QUERIES = QUESTIONS + [question for question, _ in TRAPS] + sorted({section for slug in LESSONS for section, _ in CORPUS[slug] if section})
+QV = emb.encode(QUERIES)
+N = len(PV)
+exact = np.argsort(-(QV @ PV.T), axis=1)[:, :10]                              # the ground truth: the ten nearest paragraphs by cosine
+
+NLIST = 32
+kmeans = KMeans(n_clusters=NLIST, n_init=1, random_state=SEED).fit(PV)
+members = [np.flatnonzero(kmeans.labels_ == c) for c in range(NLIST)]
+centers = kmeans.cluster_centers_
+
+
+def ivf_search(query, k=10, nprobe=1):
+    """Open the nprobe clusters whose centers score highest and rank only the paragraphs in them; also return how many vectors were compared."""
+    chosen = np.argsort(-(centers @ query))[:nprobe]
+    ids = np.concatenate([members[c] for c in chosen])
+    best = ids[np.argsort(-(PV[ids] @ query))[:k]]
+    return best, NLIST + len(ids)
+
+
+def ivf_recall(nprobe):
+    """Mean recall at 10 against the exact top 10, and the mean share of the pool compared."""
+    found, compared = [], []
+    for query, truth in zip(QV, exact):
+        best, count = ivf_search(query, 10, nprobe)
+        found.append(len(set(best) & set(truth)) / 10)
+        compared.append(count / N)
+    return round(statistics.mean(found), 3), round(statistics.mean(compared), 3)
+
+
+print(N, len(QUERIES), sorted(len(m) for m in members)[::8])
+for nprobe in [1, 2, 4, 8, 16, 32]:
+    print(nprobe, *ivf_recall(nprobe))
+```
+
+**Predict:** How much of the exact top 10 will the index find when it opens one cluster of 32, and what share of the pool does it compare? How many clusters until recall passes 0.95?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+2316 65 [15, 58, 71, 85]
+1 0.452 0.05
+2 0.58 0.086
+4 0.729 0.151
+8 0.855 0.281
+16 0.968 0.528
+32 1.0 1.014
+```
+
+</details>
+
+*Why:* The first line is the paragraphs in the pool, the queries, and the sizes of four of the 32 clusters (the smallest and every eighth after it): 15, 58, 71 and 85 paragraphs. Each next line is the clusters opened, the mean recall at 10 and the mean share of the pool compared, with the 32 centers counted as comparisons. With one cluster the index compares 5 percent of the pool and finds 0.452 of the exact top 10: more than half of what exact search finds is lost. It takes 8 clusters, 28 percent of the pool, to pass 0.85, and 16 clusters, 53 percent, to pass 0.95 (0.968). With all 32 clusters recall is 1.0 and the work is 101 percent of exact search, because the centers are compared as well. On this pool an index of this kind spends about half the work of exact search to keep 0.97 of its answers: the neighbors of a query are spread over several clusters, since one cluster held less than half of them. It is a measurement of one pool and one kind of index.
+
+In symbols, the recall at 10 of one query and the share of the pool compared are
+
+$$
+\text{recall@10}(q) = \frac{\lvert \text{top 10 of the index} \cap \text{top 10 of exact search} \rvert}{10}, \qquad \text{share}(q) = \frac{32 + \lvert \text{vectors in the opened clusters} \rvert}{N}
+$$
+
+where $$N$$ is the 2,316 paragraphs, and the cells print the mean of each over the 65 queries. The clusters to open are the `nprobe` ones with the largest dot product $$q \cdot c_j$$ with their center $$c_j$$, the mean of the cluster's vectors, which the code does not scale to length 1. A recall of 0.452 means that on average 4.52 of the 10 exact neighbors are returned. With all 32 clusters open the index compares every paragraph and the 32 centers, $$(2316 + 32)/2316 = 1.014$$, the printed 1.014, and finds all of them. Exact search itself is the product $$q \cdot v$$ with each of the $$N$$ vectors of $$d = 384$$ numbers, $$N \times d$$ multiplications for one query: $$200{,}000 \times 384 = 76{,}800{,}000$$ for the 3.7 milliseconds of the last cell.
+
+**Try it:** run the same measurement with Faiss: its exact index (`IndexFlatIP`, the inner product, which is the cosine here) must equal the matrix product, and its HNSW index is tried at four settings of `efSearch`, the number of candidates the graph walk keeps. Then time the exact matrix product on 200,000 random vectors.
+
+```python
+index_flat = faiss.IndexFlatIP(PV.shape[1])                                   # FAISS, exact, inner product
+index_flat.add(PV)
+index_hnsw = faiss.IndexHNSWFlat(PV.shape[1], 16, faiss.METRIC_INNER_PRODUCT)  # FAISS, approximate: a layered graph of neighbors; 16 is M, the number of links each vector keeps
+index_hnsw.hnsw.efConstruction = 100
+index_hnsw.add(PV)
+_, flat_ids = index_flat.search(QV, 10)
+print("flat finds", round(statistics.mean(len(set(a) & set(b)) / 10 for a, b in zip(flat_ids, exact)), 3), "of the exact top 10")
+for ef in [10, 20, 40, 80]:
+    index_hnsw.hnsw.efSearch = ef                                              # how many candidates the graph walk keeps
+    _, ids = index_hnsw.search(QV, 10)
+    print(ef, round(statistics.mean(len(set(a) & set(b)) / 10 for a, b in zip(ids, exact)), 3))
+rng = np.random.default_rng(SEED)
+BIG = rng.standard_normal((200_000, 384)).astype("float32")                   # random vectors, only to time the matrix product: they have no neighbors worth finding
+BIG /= np.linalg.norm(BIG, axis=1, keepdims=True)
+start = time.perf_counter()
+top = np.argpartition(-(QV @ BIG.T), 10, axis=1)[:, :10]
+seconds = time.perf_counter() - start
+print(BIG.shape, round(1000 * seconds / len(QV), 1), "ms per query")
+del BIG
+```
+
+**Predict:** Will Faiss's exact index return the same top 10 as the matrix product, and what recall will the graph reach at its smallest and largest `efSearch`? How long will exact search take per query on 200,000 vectors?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+flat finds 1.0 of the exact top 10
+10 0.891
+20 0.965
+40 0.991
+80 0.995
+(200000, 384) 3.7 ms per query
+```
+
+</details>
+
+*Why:* Faiss's exact index returns the same top 10 as the matrix product: it finds 1.0 of it. The HNSW graph finds 0.891 of the exact top 10 with `efSearch` 10, 0.965 with 20, 0.991 with 40 and 0.995 with 80: it reaches the recall that the cluster index needed half the pool for, with a search that keeps only a few candidates (the lesson did not count the comparisons the graph makes, so it gives no share of the pool). Even the largest setting stays just under 1.0, so an approximate index can miss at any setting. The last line times exact search over 200,000 random vectors, which are for timing only because they have no neighbors worth finding: 3.7 milliseconds for a query on two threads. Five recorded runs of that cell printed 2.0, 3.0, 4.1, 3.7 and 4.0 (3.7 is the one above) on a machine that other jobs shared, so read it as a few milliseconds; the runs are listed in the review file. Exact search over 200,000 vectors is still fast; an index pays when the pool or the number of queries is much larger, and then its recall against exact search is the number to measure.
+
+### 3. Chunks under a budget of tokens
+
+**Idea.** Lesson MLE9 compared chunk sizes at a fixed top 3, which gives big chunks more tokens than small ones: the cost of an answer is the tokens it puts in the prompt, not the number of chunks. A fairer count gives every question the same *budget*: take chunks from the best down while the total stays within 400 tokens, and count the questions that have a phrase of the answer among the chunks taken. The model card says text longer than 256 word pieces is truncated by the encoder, so a long chunk is embedded from its first 256 pieces only. Five cuts of the eight lessons are compared: whole paragraphs joined up to 40, 80, 120 and 200 words, and sliding windows of 120 words that start every 60 words, which overlap by half.
+
+**Try it:** embed each cut, and print its number of chunks, its mean tokens, the questions found in the top 3, the questions found within the 400-token budget and the mean tokens that budget spent. Then, for the 120-word chunks, print the questions that a 400-token budget misses, with the rank of the first chunk that holds a phrase of the answer and the tokens spent when it is reached.
+
+```python
+def make_windows(size, stride):
+    """Windows of `size` words that start every `stride` words, over the text of each lesson (no paragraph boundaries)."""
+    chunks = []
+    for slug in LESSONS:
+        words = " ".join(text for _, text in CORPUS[slug]).split()
+        for start in range(0, max(1, len(words) - size + stride), stride):
+            chunks.append((slug, "", " ".join(words[start:start + size])))
+    return chunks
+
+
+def tokens_of(chunks):
+    return np.array([len(emb.tokenizer.tokenize(chunk[2])) for chunk in chunks])
+
+
+def budget_hits(scores, chunks, sizes, budget=400):
+    """Questions with an answer phrase among the best chunks taken until `budget` tokens are spent, and the mean tokens spent."""
+    found, spent = 0, []
+    for row, (_, _, phrases, _) in zip(scores, DEV):
+        taken, used = [], 0
+        for i in np.argsort(-row):
+            if used + int(sizes[i]) > budget:                                        # the next chunk would go over the budget: stop
+                break
+            taken.append(i)
+            used += int(sizes[i])
+        found += any(phrase in chunks[i][2] for i in taken for phrase in phrases)
+        spent.append(used)
+    return found, round(statistics.mean(spent))
+
+
+CUTS = {"paragraphs 40": make_chunks(40), "paragraphs 80": make_chunks(80), "paragraphs 120": make_chunks(120), "paragraphs 200": make_chunks(200), "windows 120/60": make_windows(120, 60)}
+SCORES, SIZES = {}, {}
+for name, chunks in CUTS.items():
+    SCORES[name] = Q @ emb.encode([chunk[2] for chunk in chunks]).T
+    SIZES[name] = tokens_of(chunks)
+    print(name, len(chunks), round(float(SIZES[name].mean())), rank_hits(SCORES[name], chunks), *budget_hits(SCORES[name], chunks, SIZES[name]))
+chunks, scores, sizes = CUTS["paragraphs 120"], SCORES["paragraphs 120"], SIZES["paragraphs 120"]
+for k, (row, (question, lesson, phrases, _)) in enumerate(zip(scores, DEV)):
+    order = np.argsort(-row)
+    first = next((rank for rank, i in enumerate(order, start=1) if any(phrase in chunks[i][2] for phrase in phrases)), None)
+    used = int(np.cumsum(sizes[order])[first - 1]) if first else None             # tokens spent when the first chunk with a phrase has been taken
+    if first is None or used > 400:
+        print(k, first, used, chunks[order[0]][0] == lesson, question)
+```
+
+**Predict:** Which cut finds the most answers within 400 tokens? For the misses of the 120-word chunks: is the best chunk from the right lesson, and how far down is the first chunk that holds the answer?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+paragraphs 40 199 51 8 13 373
+paragraphs 80 124 82 12 12 352
+paragraphs 120 80 127 12 12 347
+paragraphs 200 45 225 12 9 266
+windows 120/60 122 159 12 9 297
+3 22 2729 True How many orders does store 2 have in all?
+6 7 936 True How do I find customers who never placed an order?
+7 11 1445 True Why did my LEFT JOIN lose the unmatched rows after I added a WHERE on the right table?
+8 55 7171 True How can I add a total beside every row without losing rows?
+```
+
+</details>
+
+*Why:* The first five lines give the cut, its number of chunks, the mean tokens of a chunk, the questions found in the top 3, the questions found within the 400-token budget and the mean tokens that budget spent. In the top 3 the 40-word chunks find 8 questions, as in lesson MLE9, and every other cut finds 12; but the 40-word chunks put 3 times 51 tokens in the prompt and the 200-word ones 3 times 225. Under the budget the order changes: the 40-word chunks find 13, taking about seven of them, the 80-word and 120-word chunks 12, and the 200-word chunks and the overlapping windows only 9, because one chunk of 225 tokens or two windows of 159 fill most of the budget. The 13 against 12 is one question of 16, a tie in this sample, not a lead; the clear results are that the top 3 rewards big chunks only because they cost more, and that two cuts lose a quarter of the answers when the cost is held fixed. Overlap did not help: the windows found 9 against the 12 of the 120-word paragraphs. The last four lines are the misses of the 120-word chunks: the question, the rank of the first chunk that holds a phrase of the answer (22, 7, 11 and 55), the tokens spent when it is reached (2,729, 936, 1,445 and 7,171), and `True` where the best chunk is from the right lesson, which it is in all four. The search finds the lesson and not the paragraph, as in lesson MLE9. A bigger budget would not fix the last one, whose answer is the 55th chunk: that is a ranking problem for another method, not a chunk size.
+
+In symbols, the count the lesson uses for the top 3 is $$\text{hits@}3 = \sum_{q} \mathbf{1}\bigl[\text{a phrase of the answer is in one of the 3 best chunks of } q\bigr]$$, out of 16 questions. Under a budget, for question $$q$$ the chunks are taken in order of score and the cell keeps the largest number $$m$$ of them whose tokens $$t_{(1)}, t_{(2)}, \dots$$ stay within the budget,
+
+$$
+m_q = \max\Bigl\{ m : \sum_{j=1}^{m} t_{(j)} \le 400 \Bigr\}
+$$
+
+and stops at the first chunk that would go over (`break`, it does not skip to a smaller one). The answer counts when a phrase is in those $$m_q$$ chunks. With the 40-word chunks of 51 tokens on average, $$7 \times 51 = 357 \le 400$$ and $$8 \times 51 = 408 > 400$$, so about seven are taken, the figure given above; the 373 printed is the mean over the 16 questions of the tokens of the chunks taken.
+
+<Aside type="tip" title="Remember">
+
+- Give a search one score on purpose: with unit-length vectors the dot product is the cosine and the distance gives the same order; with raw vectors the dot product mixes in length.
+- An approximate index is measured against exact search on the same vectors: recall at 10, and the share of the pool compared.
+- Recall against exact search says how well an index copies exact search, not whether the answer is found: that is another count.
+- Compare chunk sizes at one budget of tokens, not at one `k`.
+- Read the misses by the rank of the first chunk that holds the answer: a miss with the right lesson first is a chunking or ranking problem.
+
+**Common trap:** recall measured with queries that are paragraphs of the pool. Each finds itself first, which inflates it.
+
+</Aside>
+
+## Finish it
+
+<Exercise id="ml-engineer-embeddings-and-semantic-search-in-depth-1">
+
+**Open three clusters.** The index of unit 2 was run with 1, 2, 4, 8, 16 and 32 clusters opened. Run `ivf_recall` for 3 clusters and put two numbers in the list `answer_1`: the mean recall at 10 and the mean share of the pool compared, as `ivf_recall` returns them. Expected: `answer_1` is a list of two numbers between 0 and 1.
+
+```python
+three = ivf_recall(3)                                                         # given: the index of unit 2 with 3 clusters opened
+answer_1 = None  # replace None with [mean recall at 10, mean share of the pool compared]
+```
+
+<details>
+<summary>Hint</summary>
+
+`ivf_recall` returns two numbers in a tuple. A list with those two numbers is `list(three)`.
+
+</details>
+
+<details>
+<summary>Half-solution</summary>
+
+```python
+answer_1 = list(...)
+```
+
+</details>
+
+<Solution>
+
+```python
+three = ivf_recall(3)
+answer_1 = list(three)
+```
+
+[0.671, 0.121]: with 3 clusters opened the index finds 0.671 of the exact top 10 and compares 0.121 of the pool, the 32 centers included. That sits between the 0.58 of 2 clusters and the 0.729 of 4 in unit 2: each cluster opened buys recall and costs work.
+
+</Solution>
+
+</Exercise>
+
+## On your own
+
+<Exercise id="ml-engineer-embeddings-and-semantic-search-in-depth-2">
+
+**Chunks of 80 words at three budgets.** Before you start, say in one sentence what you expect: will the number of questions found keep rising as the budget grows, or level off? Then write the cell yourself, in the empty cell of the notebook: with the chunks of 80 words (`CUTS["paragraphs 80"]`, `SCORES` and `SIZES` of unit 3), put the number of questions that `budget_hits` finds at budgets of 100, 200 and 800 tokens in the list `answer_2`. Expected: `answer_2` is a list of three whole numbers from 0 to 16, not decreasing.
+
+<details>
+<summary>Hint</summary>
+
+`budget_hits(scores, chunks, sizes, budget)` returns two numbers: the questions found and the mean tokens spent. You want the first. A list comprehension over `(100, 200, 800)` gives the three.
+
+</details>
+
+<details>
+<summary>Half-solution</summary>
+
+```python
+chunks, scores, sizes = CUTS["paragraphs 80"], SCORES["paragraphs 80"], SIZES["paragraphs 80"]
+answer_2 = [budget_hits(scores, chunks, sizes, budget)[0] for budget in ...]
+```
+
+</details>
+
+<Solution>
+
+```python
+chunks, scores, sizes = CUTS["paragraphs 80"], SCORES["paragraphs 80"], SIZES["paragraphs 80"]
+answer_2 = [budget_hits(scores, chunks, sizes, budget)[0] for budget in (100, 200, 800)]
+```
+
+[6, 10, 13]: chunks of 80 words find 6 questions within 100 tokens (one chunk fits), 10 within 200 and 13 within 800. The count never falls when the budget grows, because a larger budget takes the same chunks and more, and it levels off: unit 3 printed 12 at 400 tokens, and 800 tokens find 13. Answers that sit deep in the ranking, like the 55th chunk of unit 3, cost a very large budget.
+
+</Solution>
+
+</Exercise>
+
+## Check yourself
+
+1. Without looking back: a colleague reports that the index "finds the answer for 12 of 16 questions, the same as exact search", and concludes that its recall is 1. Say why the two numbers do not show that, and which measurement does.
+
+   <details>
+   <summary>answer</summary>
+
+   The 12 counts questions whose answer phrase is among the top chunks; recall at 10 compares the index's top 10 with the exact top 10 of the same vectors. An index can return different neighbors and still find the same answers. Run both searches on the same queries and count the overlap of their top 10.
+
+   </details>
+
+<Exercise id="ml-engineer-embeddings-and-semantic-search-in-depth-3">
+
+**Spot the flaw.** A colleague measures the recall of the index of unit 2 with one cluster opened, using 100 paragraphs of the pool as queries (every 20th paragraph, `QP`), and reports the mean recall at 10. Change the measurement so that a paragraph does not count as its own neighbor: take the exact top 11 and the index's top 11 for each query, remove the query's own number from both, and put the mean share of the other 10 that the index returns in `answer_3`, rounded to 3 decimals. Expected: `answer_3` is a number between 0 and 1, lower than the colleague's.
+
+```python
+QP = list(range(0, N, 20))[:100]                                              # given: every 20th paragraph of the pool
+exact_p = np.argsort(-(PV[QP] @ PV.T), axis=1)[:, :10]
+colleague = []
+for i, truth in zip(QP, exact_p):
+    best, _ = ivf_search(PV[i], 10, 1)
+    colleague.append(len(set(best) & set(truth)) / 10)
+answer_3 = round(statistics.mean(colleague), 3)                               # colleague: the query is a paragraph of the pool, so it is its own nearest neighbor
+# change the measurement so that a paragraph does not count as its own neighbor
+```
+
+<details>
+<summary>Hint</summary>
+
+The nearest paragraph to a paragraph of the pool is that paragraph, with cosine 1, in the exact search, and usually in the index too. Ask both for 11 and drop that one.
+
+</details>
+
+<details>
+<summary>Half-solution</summary>
+
+```python
+exact_11 = np.argsort(-(PV[QP] @ PV.T), axis=1)[:, :11]
+...
+```
+
+</details>
+
+<Solution>
+
+```python
+QP = list(range(0, N, 20))[:100]
+exact_11 = np.argsort(-(PV[QP] @ PV.T), axis=1)[:, :11]
+fixed = []
+for i, truth in zip(QP, exact_11):
+    best, _ = ivf_search(PV[i], 11, 1)
+    fixed.append(len((set(best) - {i}) & (set(truth) - {i})) / 10)
+answer_3 = round(statistics.mean(fixed), 3)
+```
+
+0.573. A query that is a paragraph of the pool is its own nearest neighbor, with cosine 1, in the exact search, and the index usually returns it too (with one cluster opened that is likely, not guaranteed), so the colleague's count of 0.607 credits a free hit among the 10. Dropping the paragraph from both lists of 11 and dividing by 10 gives 0.573, the recall for the other paragraphs: the colleague's number was 0.034 too high. A real measure uses queries that are not in the pool, like the 65 of unit 2.
+
+</Solution>
+
+</Exercise>
+
+**Can you do it?** *I can say what cosine, dot product and distance rank and when they agree, build an approximate index and measure its recall at 10 against exact search, compare chunk sizes at one budget of tokens, and read a search's misses by the rank of the first right chunk.*
+Test: Exercise ml-engineer-embeddings-and-semantic-search-in-depth-2, done from the notebook without opening the hints.
+
+The pattern to remember: **one score on purpose, recall against exact search for any index, one budget of tokens for any chunk size, and the rank of the first right chunk for every miss.** The next lesson, *Evaluating generative models* (MLE26), scores what a model writes.

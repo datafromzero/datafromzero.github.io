@@ -6,7 +6,7 @@ description: Fit small trees one after another, stop the model before it overfit
 stage: data-scientist
 order: 80
 level: advanced
-duration: 60
+duration: 65
 objectives:
   - Explain boosting as trees that each fix the errors of the ones before
   - Stop early to avoid overfitting
@@ -26,7 +26,7 @@ sources:
     url: https://scikit-learn.org/stable/modules/generated/sklearn.ensemble.HistGradientBoostingClassifier.html
   - title: 'scikit-learn documentation: Tuning the hyper-parameters of an estimator, RandomizedSearchCV (accessed 2026-11-24)'
     url: https://scikit-learn.org/stable/modules/grid_search.html
-  - title: 'Friedman (2001), Greedy function approximation: a gradient boosting machine, The Annals of Statistics 29(5), 1189 to 1232 (record opened 2026-11-24)'
+  - title: 'Friedman (2001), Greedy function approximation: a gradient boosting machine, The Annals of Statistics 29(5), 1189 to 1232 (record opened 2026-11-24; section 4.5, Algorithm 5 and equations 21 and 22, pages 1198 and 1199, read 2026-11-28 in a full-text copy)'
     url: https://doi.org/10.1214/aos/1013203451
 status: published
 ---
@@ -80,7 +80,7 @@ Boosting builds a model one small tree at a time, each fitted to what the trees 
 
 ## Learn by doing
 
-About 60 minutes, 4 new ideas: trees in sequence, early stopping, the learning rate against the number of trees, and tuning on folds; a short last unit gives the verdict. The setup cell holds `boost(...)`, a gradient-boosted model, and the forest of lesson DS7. Everything runs on the 13,362 training people.
+About 65 minutes, 4 new ideas: trees in sequence, early stopping, the learning rate against the number of trees, and tuning on folds; a short last unit gives the verdict. The setup cell holds `boost(...)`, a gradient-boosted model, and the forest of lesson DS7. Everything runs on the 13,362 training people.
 
 <OpenInColab />
 
@@ -156,6 +156,48 @@ print({t: (int(np.argmax(stages[t][1])) + 1, round(max(stages[t][1]), 3)) for t 
 </g>
 </svg>
 </figure>
+
+<details>
+<summary>Why it works (optional, for the curious)</summary>
+
+**What "the errors of the trees before it" means.** Write $$F$$ for a person's score on the log-odds scale and $$p = 1/(1+e^{-F})$$ for the chance it gives. For one person, with $$y$$ equal to 1 if they churned and 0 if not, the log-loss (large when the chance given to what happened is small) and its slope in $$F$$ are
+
+$$
+\begin{gathered}
+L(y, F) = \log(1 + e^{F}) - yF \\
+\frac{\partial L}{\partial F} = \frac{e^{F}}{1 + e^{F}} - y = p - y \\
+-\frac{\partial L}{\partial F} = y - p
+\end{gathered}
+$$
+
+Steepest descent on the loss moves each person's $$F$$ in the direction $$y - p$$: the pseudo-residual. A tree cannot set a free score for each person, so each new tree is fitted by least squares to the pseudo-residuals of the current model, then each leaf takes one Newton step (a step sized by the curvature of the loss), $$\sum (y - p) / \sum p(1 - p)$$ over its people, scaled by the learning rate. This is Algorithm 5 of Friedman ([2001](https://doi.org/10.1214/aos/1013203451), section 4.5, Algorithm 5, equations 21 and 22), who codes $$y$$ as -1 or 1 and $$F$$ as half the log-odds, which doubles the residual to $$2(y - p)$$.
+
+```python
+from sklearn.metrics import log_loss
+from sklearn.tree import DecisionTreeRegressor
+
+p0 = float(y_fit.mean())                                  # the first model: everyone gets the share who churned
+r = y_fit.to_numpy() - p0                                 # the pseudo-residual y - p of each person
+pre = prep().fit(X_fit)
+Z, Zv = pre.transform(X_fit), pre.transform(X_val)
+t1 = DecisionTreeRegressor(max_leaf_nodes=4, min_samples_leaf=100, random_state=0).fit(Z, r)      # a small tree fitted to y - p
+leaf = t1.apply(Z)
+step = {j: r[leaf == j].sum() / (p0 * (1 - p0) * (leaf == j).sum()) for j in np.unique(leaf)}      # one Newton step for each leaf
+F = np.log(p0 / (1 - p0)) + 0.1 * np.array([step[j] for j in t1.apply(Zv)])                       # the new log-odds, rate 0.1
+lib = boost(max_iter=1, learning_rate=0.1, max_leaf_nodes=4, min_samples_leaf=100).fit(X_fit, y_fit)
+print(round(p0, 4), round(1 - p0, 4), round(-p0, 4))
+print(round(log_loss(y_val, np.full(len(y_val), p0)), 5), round(log_loss(y_val, 1 / (1 + np.exp(-F))), 5),
+      round(log_loss(y_val, lib.predict_proba(X_val)[:, 1]), 5))
+```
+
+```text
+0.5443 0.4557 -0.5443
+0.68924 0.67953 0.67953
+```
+
+At the start everyone gets 0.5443, so a person who churned has the residual 0.4557 and one who stayed has -0.5443. The first tree is fitted to those two numbers; the hand-made tree of this code and the library's one-tree model reach the same validation log-loss to five decimals, 0.67953, down from 0.68924 for the starting model. They match because every person has the same $$p$$ at the start. Later trees weight people by $$p(1 - p)$$, which differs from person to person: the library's trees use the gradient and the second derivative of the loss, so this recipe is close to the library's, not identical.
+
+</details>
 
 ### 2. Early stopping
 

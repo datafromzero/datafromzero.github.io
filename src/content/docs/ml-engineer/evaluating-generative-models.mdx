@@ -1,0 +1,573 @@
+---
+id: ml-engineer-evaluating-generative-models
+title: Evaluating generative models
+description: Compare two writers with an exact test and an interval, read a model's probability as a rater, and check it against a program on a narrow question.
+stage: ml-engineer
+order: 260
+level: advanced
+duration: 120
+objectives:
+  - Compare two systems on the same golden set with an exact test and a paired bootstrap interval, and say when pairing narrows the interval
+  - Read a language model as a rater through the probability of its answer, choose the cut on one half of the notes and judge it on the other, measure agreement with Cohen's kappa, and split the score by writer
+  - Check a judge on a narrow question against a program, and say how easy the check was
+prerequisites:
+  - ml-engineer-llm-and-rag-evaluation
+  - ml-engineer-llm-apis-and-structured-output
+notebook: notebooks/ml-engineer/ml-engineer-evaluating-generative-models.ipynb
+reviewed: 2026-11-23
+sources:
+  - title: 'scikit-learn documentation: cohen_kappa_score (reference: Cohen 1960; accessed 2026-11-28)'
+    url: https://scikit-learn.org/stable/modules/generated/sklearn.metrics.cohen_kappa_score.html
+  - title: 'SciPy documentation: scipy.stats.binomtest (version 1.18, accessed 2026-11-28)'
+    url: https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.binomtest.html
+  - title: 'SciPy documentation: BinomTestResult.proportion_ci, the exact (Clopper-Pearson) method (accessed 2026-11-28)'
+    url: https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats._result_classes.BinomTestResult.proportion_ci.html
+  - title: 'Model card: ibm-granite/granite-4.0-350m (accessed 2026-11-28)'
+    url: https://huggingface.co/ibm-granite/granite-4.0-350m
+  - title: 'Model card: ibm-granite/granite-4.0-1b (accessed 2026-11-28)'
+    url: https://huggingface.co/ibm-granite/granite-4.0-1b
+  - title: 'Model card: HuggingFaceTB/SmolLM2-360M-Instruct (accessed 2026-11-28)'
+    url: https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct
+status: draft
+---
+
+TODO(owner): Environment: a Colab notebook (D60) on a CPU runtime, no key, no account. Models, pinned: `ibm-granite/granite-4.0-350m` at `bd8a1497065c0d6ba1ef19af6b0d2b14bacf71c2` (writes the notes and judges; IBM, Apache 2.0, card opened 2026-11-28; your decision of 2026-11-28) and `HuggingFaceTB/SmolLM2-360M-Instruct` at `a10cc1512eabd3dde888204e902eca88bddb4951` (the third writer of unit 2, a different maker so that the judge can be tested on a text that is not its own; Hugging Face, Apache 2.0, read on its model card, opened 2026-11-28). The line `MODEL_ID` picks `granite-4.0-1b` instead, nothing else changes. Versions of the run: Linux, Python 3.13.18, PyTorch 2.15.0 (CPU build), transformers 5.24.1, pandas 3.0.5, NumPy 2.5.3, SciPy 1.18.1, two threads, on a machine shared with other jobs. This lesson is the first part of the former single lesson MLE26 (split on 2026-11-28 at your request, the way DE6a and DE6b are; the second part is MLE26b, slug `judge-biases-and-sample-size`, order 265, and `SPLITS` in `src/lib/roadmap.ts` lists the pair). The notebook ran twice from the top on 350M under `/tmp/granite.lock` and printed the same text except the peak memory line (3,899 MB in the first run, 3,898 in the second); the page quotes the second run (cell seconds 495, 258 and 124 for the three cells that load or run a model, about 15 minutes in all, peak 3,898 MB). Every number of the units comes from those runs, with two exceptions: the 47 of 60 SmolLM2 notes that copied the order back when the instruction came first, and the pass count 56 of that layout, come from `diag_smol2.json` (the same model and notes written with the other layout, `current` in that file), not from the notebook. The numbers of the optional box come from a separate pilot script, `pilot_judge.py` in the scratchpad, that ran the same tests with the 1B model as the judge on the same 180 notes (written again with the same seed, which reproduced the pass counts 13, 16 and 52) and wrote `pilot_1b.json` and `pilot_350m.json`; the 350M pilot reproduced the notebook's numbers (AUC 0.614, cut 0.1615, held-out kappa 0.341). The 1B figures about the writer (56 and 58 of 60) come from the 1B run of the earlier version of the notebook, kept as `mle26_1b_solved_run1.json`. Not run: the whole notebook on 1B, Colab, a GPU, a hosted judge, a human rater, a second set of library versions. Written for the lesson, not taken from data: the task (a note for the customer from one order), the golden check, the changed copy (the total plus one dollar), and the raters of Exercise 1 (numbers written for the exercise). The 60 orders are real cafe-sales orders (completed, two or three lines, order 2075 left out) drawn with seed 2026. What the runs showed, for you to judge: the two Granite prompts pass 13 and 16 of 60 and differ on 17 orders (7 and 10, p = 0.629); SmolLM2 with the order first writes in the customer's voice (57 of 60 notes start with `Customer:`) and passes 52, because the golden check reads facts and not voice; by its word the 350M judge says no to all 180 notes (kappa 0.0), and by its probability the pooled held-out AUC is 0.608 and kappa 0.341, but inside each writer the AUC is 0.383, 0.834 and 0.623 (and the mean `p` of writer B is 0.15 against 0.259 and 0.248), so the pooled numbers cannot be read as correctness (the review of 2026-11-28 found this; the cell `u2w` prints it), with a held-out interval, resampling the orders, of 0.547 to 0.673 for the AUC and 0.229 to 0.446 for the kappa; on the narrow question it agrees with the program on all 352 items, a test that is easy (172 of the 180 negatives are changed copies). Sources: the scikit-learn page for Cohen's kappa names Cohen (1960) as its reference and that paper could not be opened (the publisher returned 403), so the lesson cites the scikit-learn page; the definitions of the AUC and of Youden's J are the lesson's own, written out in the notebook's code, and no page was opened for them. Stub changes: the Hugging Face Evaluate page is dropped (no sentence rests on it); the stub's "automatic metric" is the golden check and its "human spot check" is not run (no human rater: the second rater is a model or the check). No figure (D63: the printed numbers say it). `reviewed` stays at the stub's date until you publish.
+
+## The question
+
+A cafe wants the model to write a short note for the customer from the data of an order, and has two prompts that might do it. Lesson [*Evaluating LLM and RAG systems*](/ml-engineer/llm-and-rag-evaluation/) (MLE10) scored a system on a golden set, tested a judge on answers that were wrong by construction and compared two prompts by their totals. *When the output is free text and the two prompts score within a few notes of each other on 60 orders, is the gap more than chance? Can a small model be trusted to grade the notes, what does it say and what does it mean?* One order of the 60, and the facts a right note must contain:
+
+| the model reads | a right note contains |
+|---|---|
+| Store: Old Town, Items: 2 x Latte ($9.00), 2 x Americano ($7.00), Total: $16.00 | `Old Town`, `Latte`, `Americano`, `$16.00` |
+
+By the end you can compare two systems with an exact test and an interval, read a judge's probability and test it against the golden check on notes it was not tuned on, and check a narrow question against a program. The next lesson, *Judging the judge: position, verbosity and sample size* (MLE26b), takes the same judge to pairs of notes.
+
+<Aside type="note" title="You already know this">
+
+**Match.** In [*Evaluating LLM and RAG systems*](/ml-engineer/llm-and-rag-evaluation/) (MLE10) a golden set held the right result before the run, checks said yes or no, and a judge was tested on answers whose verdict was known. Here the golden check is a rule on facts, and the judge is tested on single notes.
+
+**Diverge.** There two totals were compared by looking at the questions gained and lost, and the judge's word was taken as its verdict. Here the difference gets a test and an interval, and the judge's word is set beside the probability behind it.
+
+</Aside>
+
+## Warm-up
+
+Try each one from memory, then open the answer. Forgot? Follow the link back to that part of the lesson: looking back is part of the review.
+
+1. In lesson [*Evaluating LLM and RAG systems*](/ml-engineer/llm-and-rag-evaluation/#3-a-language-model-as-the-judge) (MLE10), how did the first test of the judge work, and why was its result only a small test?
+
+   <details>
+   <summary>answer</summary>
+
+   It gave the judge answers that were wrong by construction (each the answer to another question), which it had to reject. It was a small test of an easy case, on a few answers, with a judge of the same family as the system.
+
+   </details>
+
+2. In lesson [*Evaluating LLM and RAG systems*](/ml-engineer/llm-and-rag-evaluation/#4-run-it-again-after-a-change-and-read-the-cost) (MLE10), two prompts each passed 8 golden questions. Why were the totals not enough to compare them?
+
+   <details>
+   <summary>answer</summary>
+
+   The same total can hide one question gained and one lost: the two runs have to be compared question by question.
+
+   </details>
+
+## The big idea
+
+To say that one writer is better, count the orders on which they differ and put an interval on the gain; to trust a judge, read its probability, test it on notes it was not tuned on, split the score by writer, and check what it says against a program.
+
+## Learn by doing
+
+About 120 minutes, 3 new ideas: an exact test and an interval for a paired comparison, a judge read through its probability, and a judge checked against a program on a narrow question. The setup cells loaded two open models, `granite-4.0-350m` (IBM, Apache 2.0), which writes two sets of notes and judges them, and `SmolLM2-360M-Instruct` (Hugging Face, Apache 2.0), a third writer from another maker, so that the judge can be tested on a text that is not its own; and made 60 orders of the cafe-sales tables with two or three lines, with the golden check that a note contains the store, every product name and the total. On the run shown (two CPU threads, no GPU, a machine shared with other jobs, not timed on Colab, the models already on disk) the cell of unit 1 that writes the 120 notes took 495 seconds, the cell of unit 2 that writes SmolLM2's 60 notes and reads the 180 notes 258, and the narrow question 124: about 15 minutes of computing in all.
+
+<OpenInColab />
+
+### 1. Two writers on the same orders
+
+**Idea.** Two prompts write the note for each of the 60 orders with the same model, `A` asking for one sentence that says where, what and the total, and `B` for a friendly note of two sentences. Each note passes or fails the golden check, so the two systems are scored on the same orders. The comparison lives in the orders where exactly one of them passes. If the two prompts were equally good, each of those orders would fall to either side like a fair coin, and the exact two-sided sign test adds up the chances of a split at least as uneven as the one seen, which is its <Term id="glossary-p-value">p-value</Term> (the SciPy page describes `binomtest` as a test that the probability of success is `p`; with `p` = 0.5 it gives the same number). A *paired bootstrap* resamples the 60 orders, the same orders for both prompts, 2,000 times and reads the middle 95 percent of the gain, a <Term id="glossary-confidence-interval">confidence interval</Term> for it.
+
+**Try it:** write both prompts' notes for the 60 orders, print the first note of prompt `A` and the number of notes each prompt passes; then count the orders where only `A` and only `B` passes, the sign test (by hand and with SciPy) and the gain of `A` over `B` with its paired interval.
+
+```python
+SYSTEM_NOTE = "You write receipt notes for a cafe."
+PROMPTS = {"A": "Write one sentence for the customer that says where they bought, what they bought and the total.",
+           "B": "Write a friendly thank-you note of two sentences for the customer. Mention where they bought, what they bought and the total."}
+
+
+def write_note(talk, prompt, order):
+    """One note for one order."""
+    return talk([{"role": "system", "content": SYSTEM_NOTE}, {"role": "user", "content": prompt + "\n\n" + order["text"]}], max_new_tokens=80).strip()
+
+
+notes = {name: [write_note(talk, prompt, order) for order in ORDERS] for name, prompt in PROMPTS.items()}
+passed = {name: [facts_ok(note, order) for note, order in zip(notes[name], ORDERS)] for name in notes}
+print(notes["A"][0])
+print(sum(passed["A"]), sum(passed["B"]))
+
+
+def resample(stat, size, resamples=2000, seed=SEED):
+    """The middle 95 percent of a statistic over resamples of the orders; stat takes the list of resampled positions."""
+    rng = random.Random(seed)
+    values = sorted(stat([rng.randrange(size) for _ in range(size)]) for _ in range(resamples))
+    return round(values[int(0.025 * resamples)], 3), round(values[int(0.975 * resamples) - 1], 3)
+
+
+def sign_test(wins, losses):
+    """The exact two-sided sign test: how often would a fair coin split the orders where the two differ at least this unevenly?"""
+    n, k = wins + losses, min(wins, losses)
+    return round(min(1.0, 2 * sum(math.comb(n, i) for i in range(k + 1)) / 2 ** n), 3) if n else 1.0
+
+
+pass_a, pass_b = passed["A"], passed["B"]
+a_only, b_only = sum(x and not y for x, y in zip(pass_a, pass_b)), sum(y and not x for x, y in zip(pass_a, pass_b))
+print(a_only, b_only, sign_test(a_only, b_only), round(binomtest(a_only, a_only + b_only, 0.5).pvalue, 3))
+gain = (sum(pass_a) - sum(pass_b)) / len(pass_a)
+print(round(gain, 3), resample(lambda idx: sum(pass_a[i] - pass_b[i] for i in idx) / len(idx), len(pass_a)))
+```
+
+**Predict:** How many of the 60 notes will each prompt pass, on how many orders will exactly one pass, and is the gap more than chance?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+The customer purchased a Latte and an Americano at Old Town Cafe for a total of $16.00.
+13 16
+7 10 0.629 0.629
+-0.05 (-0.183, 0.083)
+```
+
+</details>
+
+*Why:* The first line is the first note of prompt `A`: it names the store, the items and the total and leaves out the quantities, which the golden check does not ask for. The second line is the notes that pass the check: only 13 for `A` and 16 for `B` of 60 (the check is strict: a note passes only with the store, every product name and the total written as `$` and two decimals). The third line is the orders where only `A` passes (7) and only `B` passes (10), then the exact sign test by hand, 0.629, and SciPy's `binomtest`, 0.629: the same number. A fair coin splits 17 orders 7 and 10, or more unevenly, about 6 times in 10, so a gap of three notes is a tie. The last line is the gain of `A` over `B`, -0.05 (three notes of 60 in `B`'s favor), with a paired 95 percent interval of -0.183 to 0.083: it includes 0, from eleven orders in `B`'s favor to five in `A`'s. Neither prompt is shown to be better on these orders.
+
+In symbols, let $$n$$ be the number of orders on which exactly one prompt passes (here $$7 + 10 = 17$$) and $$k$$ the smaller of the two counts (here 7). The exact two-sided sign test, the `sign_test` of the cell, is
+
+$$
+p = \min\left(1,\ 2 \sum_{i=0}^{k} \binom{n}{i} \frac{1}{2^{n}}\right)
+$$
+
+the chance that a fair coin, tossed $$n$$ times, gives $$k$$ or fewer heads, doubled to count both sides (the exact binomial test of 17 orders against $$p = 0.5$$). Here $$\sum_{i=0}^{7} \binom{17}{i} = 41{,}226$$ and $$2 \times 41{,}226 / 2^{17} = 82{,}452 / 131{,}072 = 0.629$$, the printed number; for $$p = 0.5$$ the two tails are mirror images, which is why `binomtest` gives the same. The gain and one resample of the paired bootstrap are
+
+$$
+g = \frac{1}{n_{\text{orders}}} \sum_{i=1}^{n_{\text{orders}}} (a_i - b_i) = \frac{a_{\text{only}} - b_{\text{only}}}{n_{\text{orders}}}, \qquad g^{*} = \frac{1}{n_{\text{orders}}} \sum_{i=1}^{n_{\text{orders}}} \bigl(a_{j_i} - b_{j_i}\bigr)
+$$
+
+where $$a_i$$ and $$b_i$$ are 1 when prompt `A` and prompt `B` pass order $$i$$ and 0 when they fail, $$n_{\text{orders}} = 60$$, and $$j_1, \dots, j_{60}$$ are orders drawn at random with replacement, the same draw for both prompts. An order where both pass or both fail adds 0, so only the 17 that differ count: $$g = (7 - 10)/60 = -0.05$$. The cell draws 2,000 such $$g^{*}$$, sorts them as $$s_{(1)} \le \dots \le s_{(2000)}$$ and reports $$s_{(51)}$$ and $$s_{(1950)}$$ (positions 50 and 1,949 of the code's zero-based list), which leave 50 resamples on each side: -0.183 to 0.083.
+
+**Idea.** The same two scores can be compared without pairing, by giving each prompt its own resamples, as if they had been scored on different orders. Pairing is the right comparison, because both prompts did the same orders. Whether it also narrows the interval depends on the data: the difference cancels what the two prompts share, and they share something only if they tend to fail on the same orders.
+
+**Try it:** print the interval of each prompt's own pass rate, then the interval of the gain when the orders are paired and when the two prompts are resampled apart, with the width of each.
+
+```python
+def unpaired_gain(a, b, resamples=2000, seed=SEED):
+    """The middle 95 percent of the gain when the orders of the two prompts are resampled apart."""
+    rng = random.Random(seed)
+    gains = sorted(sum(a[rng.randrange(len(a))] for _ in a) / len(a) - sum(b[rng.randrange(len(b))] for _ in b) / len(b) for _ in range(resamples))
+    return round(gains[int(0.025 * resamples)], 3), round(gains[int(0.975 * resamples) - 1], 3)
+
+
+print("A", resample(lambda idx: sum(pass_a[i] for i in idx) / len(idx), len(pass_a)), "B", resample(lambda idx: sum(pass_b[i] for i in idx) / len(idx), len(pass_b)))
+paired, apart = resample(lambda idx: sum(pass_a[i] - pass_b[i] for i in idx) / len(idx), len(pass_a)), unpaired_gain(pass_a, pass_b)
+print(paired, round(paired[1] - paired[0], 3), apart, round(apart[1] - apart[0], 3))
+```
+
+**Predict:** Which interval of the gain will be narrower, the paired one or the unpaired one?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+A (0.117, 0.317) B (0.167, 0.383)
+(-0.183, 0.083) 0.266 (-0.2, 0.117) 0.317
+```
+
+</details>
+
+*Why:* The first line gives each prompt's own interval for its pass rate: 0.117 to 0.317 for `A` and 0.167 to 0.383 for `B`, which overlap. The second line is the paired interval of the gain, -0.183 to 0.083, of width 0.266, then the interval when the two prompts are resampled apart, -0.2 to 0.117, of width 0.317. Pairing narrowed it here, because the two prompts fail on the same orders: they differ on 17 orders (7 plus 10) and both pass 6 (13 minus 7), so both fail the other 37 (60 minus 6, 7 and 10), and the paired difference cancels what they share. Whether pairing narrows the interval is a fact about the data: it does when the two systems tend to fail on the same items. Pairing is the right comparison either way, since both prompts were scored on the same orders.
+
+### 2. A judge as a rater: its word and its probability
+
+**Idea.** Now the model reads notes instead of writing them, as a *rater*: a rater says yes or no to each note, and the golden check is another rater. Cohen's kappa compares two raters on the same items: with `p_o` the share of items on which they agree and `p_e` the agreement expected if each rater kept their own share of yes answers but answered at random, `kappa = (p_o - p_e) / (1 - p_e)`; the scikit-learn page says a value of 0 means no agreement beyond what would be expected by chance, and the maximum value complete agreement. The pool is 180 notes: the 60 of prompt `A`, the 60 of prompt `B` and 60 written by SmolLM2 with prompt `A`. SmolLM2 gets the order first and the instruction last: in a separate check, which the notebook does not run, 47 of its 60 notes copied the order back instead of writing a note when the instruction came first. The judge is asked about one note at a time: does it state the store, every item and the total of the order correctly? Its *word* is the first word it writes, yes or no. Behind the word the model holds a probability for every possible next token. Adding those for yes (with a capital or not, and with or without a space before it, because a tokenizer makes a different token of a word with a space before it) and for no gives `p = P(yes) / (P(yes) + P(no))`, a score between 0 and 1.
+
+**Try it:** write the notes of SmolLM2, build the pool and its golden labels, and print what each writer wrote (the notes that copy the order back, the notes that start with `Customer:`, and one note); print the token ids used for yes and no, ask the judge about all 180 notes, and print the words it wrote, the lowest, highest, mean and spread of `p`, and the share of probability that went to the yes and no tokens; then the confusion counts (true positives, false positives, false negatives, true negatives) and kappa of its word against the golden check.
+
+```python
+def write_smol_note(order):
+    """In a separate check that this notebook does not run, SmolLM2 copied the order back in 47 of 60 notes when the instruction came first, so its prompt puts the order first and the instruction last."""
+    return smol_talk([{"role": "system", "content": SYSTEM_NOTE}, {"role": "user", "content": "Order:\n" + order["text"] + "\n\n" + PROMPTS["A"]}], max_new_tokens=80).strip()
+
+
+smol_notes = [write_smol_note(order) for order in ORDERS]
+pool = [{"order": i, "writer": writer, "note": note} for writer, group in [("A", notes["A"]), ("B", notes["B"]), ("SmolLM2", smol_notes)] for i, note in enumerate(group)]
+truth = [facts_ok(item["note"], ORDERS[item["order"]]) for item in pool]
+print(len(pool), sum(truth), [sum(t for t, item in zip(truth, pool) if item["writer"] == w) for w in ["A", "B", "SmolLM2"]])
+for writer, group in [("A", notes["A"]), ("B", notes["B"]), ("SmolLM2", smol_notes)]:                  # what each writer actually wrote
+    print(writer, "copies of the order:", sum(note.startswith("Store:") for note in group), "| start with Customer:", sum(note.startswith("Customer:") for note in group), "|", repr(group[3][:90]))
+
+
+YES_WORDS, NO_WORDS = ["yes", "Yes", "YES", " yes", " Yes", " YES"], ["no", "No", "NO", " no", " No", " NO"]
+token_ids = {w: judge_tok.encode(w, add_special_tokens=False) for w in YES_WORDS + NO_WORDS}
+YES = sorted({ids[0] for ids in (token_ids[w] for w in YES_WORDS) if len(ids) == 1})          # the words that are one token
+NO = sorted({ids[0] for ids in (token_ids[w] for w in NO_WORDS) if len(ids) == 1})
+print(YES, NO)
+
+QUESTION = "Does the note state the store, every item and the total of the order correctly? Reply with yes or no."
+
+
+def ask_yes_no(user_text):
+    """The word the judge writes first, and p = P(yes) / (P(yes) + P(no)) from the probabilities of the next token."""
+    probs, word = read([{"role": "system", "content": "You answer yes or no."}, {"role": "user", "content": user_text}])
+    p_yes, p_no = float(probs[YES].sum()), float(probs[NO].sum())
+    return word.lower(), p_yes / (p_yes + p_no), p_yes + p_no
+
+
+answers = [ask_yes_no(f"Order:\n{ORDERS[item['order']]['text']}\n\nNote: {item['note']}\n\nQuestion: {QUESTION}") for item in pool]
+words, p_yes = [w for w, _, _ in answers], [p for _, p, _ in answers]
+print(Counter(words), round(min(p_yes), 3), round(max(p_yes), 3), round(statistics.mean(p_yes), 3), round(statistics.pstdev(p_yes), 3), round(statistics.mean(m for _, _, m in answers), 3))
+said_yes = [w.startswith("yes") for w in words]
+print(confusion(said_yes, truth), kappa(said_yes, truth))
+```
+
+**Predict:** How many of the 180 notes will the judge call right by its word, and how well will its word agree with the golden check? What will the range of `p` look like?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+180 81 [13, 16, 52]
+A copies of the order: 0 | start with Customer: 0 | 'The customer purchased a Cappuccino, Green Tea, and three Americano drinks at Old Town Caf'
+B copies of the order: 0 | start with Customer: 0 | "Dear [Customer's Name],\n\nThank you for choosing Old Town Cafe! We are delighted to serve y"
+SmolLM2 copies of the order: 0 | start with Customer: 57 | 'Customer: I ordered a cappuccino and green tea from Old Town, and I paid $18.25 for the to'
+[7566, 9642, 9891, 10035, 14331, 14410] [912, 2201, 2360, 2822, 5782, 9173]
+Counter({'no': 180}) 0.056 0.348 0.219 0.057 1.0
+(0, 0, 81, 99) (0.55, 0.55, 0.0)
+```
+
+</details>
+
+*Why:* The first line is the pool: 180 notes, 81 right by the golden check (13 of prompt `A`, 16 of `B` and 52 of SmolLM2). The next three lines show what each writer wrote. None of the 180 notes copies the order back. The two Granite prompts write sentences for the customer, `B` as a letter that starts with a greeting. SmolLM2 writes in the customer's voice: 57 of its 60 notes start with `Customer:`, as in `Customer: I ordered a cappuccino and green tea from Old Town, and I paid $18.25 for the total.`, and 52 of them still pass, because the golden check reads facts and not voice. The 47 notes that copied the order back in the separate check would have passed as well, since a copy holds every fact. What a writer wrote is worth printing before it is used: the first layout of the prompt looked fine in the pass count and was not. The second line is the token ids of the six spellings of yes and the six of no: each is one token in this tokenizer, so the probabilities of all twelve can be added. The third line is the judge's word, `no` for all 180 notes, then the spread of `p`: from 0.056 to 0.348, mean 0.219, standard deviation 0.057, and 1.0 for the share of probability that went to yes and no. So the judge writes `no` every time, and its `p` never reaches 0.5, yet `p` is not constant: it varies over a range of 0.29. The last line is its word against the golden check: 0 true positives, 0 false positives, 81 false negatives and 99 true negatives, agreement 0.55, chance agreement 0.55 and kappa 0.0. A rater that says no to everything agrees with the golden check on 99 notes of 180 only because 99 are wrong, and kappa takes exactly that away. By its word this judge cannot tell a right note from a wrong one.
+
+In symbols, the judge's probability is added over the token ids of the lists `YES` and `NO` that the cell printed:
+
+$$
+p = \frac{\sum_{t \in \text{YES}} P(t)}{\sum_{t \in \text{YES}} P(t) + \sum_{t \in \text{NO}} P(t)}
+$$
+
+where $$P(t)$$ is the chance the model gives token $$t$$ as the next token after the prompt (a softmax over its whole vocabulary, the `probs` of the code), `YES` holds the 6 ids of the spellings of yes and `NO` the 6 of no. The denominator is the share of probability that went to those twelve tokens, the mean of which printed as 1.0, so dividing by it changed almost nothing here; it matters when the model puts some of its probability on other words. A $$p$$ below 0.5 means the no tokens hold more probability than the yes tokens, which fits a range of 0.056 to 0.348 beside 180 words of `no`. Cohen's kappa, `kappa` in the setup, is
+
+$$
+\kappa = \frac{p_o - p_e}{1 - p_e}, \qquad p_e = p_x\, p_y + (1 - p_x)(1 - p_y)
+$$
+
+where $$p_o$$ is the share of notes on which the two raters give the same answer, and $$p_x$$ and $$p_y$$ are the shares of yes of rater $$x$$ and of rater $$y$$, so that $$p_e$$ is the agreement they would reach by chance, each keeping their own share of yes. For the judge's word against the golden check, $$p_o = (0 + 99)/180 = 0.55$$, the judge never says yes, $$p_x = 0$$, and the check says yes for 81 notes, $$p_y = 81/180 = 0.45$$, so $$p_e = 0 \times 0.45 + 1 \times 0.55 = 0.55$$ and $$\kappa = (0.55 - 0.55)/(1 - 0.55) = 0$$.
+
+**Idea.** The word is a cut of `p` at a fixed place; `p` itself can be cut anywhere. A cut chosen on the same notes it is then scored on would flatter itself, because it has been fitted to the accidents of those notes. So the notes are split in two halves, and the cut is chosen on one and judged on the other, the *held-out* half. The split is by order, with the seed 2026: every note of an order goes to the same half, so two notes of one order do not sit on both sides; the first 30 of the shuffled list of orders choose the cut and the other 30 judge it. The rule is fixed before looking: among the middle points between neighboring values of `p`, and 0.5, take the cut that maximizes Youden's J, the share of right notes above the cut minus the share of wrong notes above it (ties go to the lowest cut). The *AUC* is the chance that a randomly chosen right note has a higher `p` than a randomly chosen wrong one, so that 0.5 is chance and 1.0 is a perfect ranking.
+
+**Try it:** print the AUC of `p` on all 180 notes, then for the held-out half the cut, its J on the calibration half, the number of notes and of right notes, the AUC, the confusion counts and kappa at that cut, and kappa at the fixed cut of 0.5.
+
+```python
+order_ids = list(range(len(ORDERS)))
+random.Random(SEED).shuffle(order_ids)
+CALIBRATION = set(order_ids[:30])                                              # these 30 orders choose the cut; the other 30 judge it
+
+
+def auc(scores, labels):
+    """The chance that a random positive has a higher score than a random negative; a tie counts one half."""
+    pos, neg = [s for s, t in zip(scores, labels) if t], [s for s, t in zip(scores, labels) if not t]
+    return round(sum((p > n) + 0.5 * (p == n) for p in pos for n in neg) / (len(pos) * len(neg)), 3)
+
+
+def youden_cut(scores, labels):
+    """The cut that maximizes the share of positives above it minus the share of negatives above it; candidates are the middle points and 0.5, ties go to the lowest."""
+    values = sorted(set(scores))
+    candidates = sorted({0.5, *[(a + b) / 2 for a, b in zip(values, values[1:])]})
+    positives, negatives = sum(labels), len(labels) - sum(labels)
+    best, best_j = 0.5, -2.0
+    for cut in candidates:
+        j = sum(s > cut and t for s, t in zip(scores, labels)) / positives - sum(s > cut and not t for s, t in zip(scores, labels)) / negatives
+        if j > best_j + 1e-12:
+            best, best_j = cut, j
+    return best, best_j
+
+
+def held_out(scores, labels, orders):
+    """The cut from the calibration half, and the numbers on the other half."""
+    cal = [(s, t) for s, t, o in zip(scores, labels, orders) if o in CALIBRATION]
+    test = [(s, t) for s, t, o in zip(scores, labels, orders) if o not in CALIBRATION]
+    cut, j = youden_cut([s for s, _ in cal], [t for _, t in cal])
+    s_test, t_test = [s for s, _ in test], [t for _, t in test]
+    return {"cut": round(cut, 4), "J": round(j, 3), "notes": len(test), "right": sum(t_test), "auc": auc(s_test, t_test), "confusion": confusion([s > cut for s in s_test], t_test),
+            "kappa": kappa([s > cut for s in s_test], t_test), "kappa at 0.5": kappa([s > 0.5 for s in s_test], t_test)}
+
+
+print(auc(p_yes, truth), held_out(p_yes, truth, [item["order"] for item in pool]))
+```
+
+**Predict:** On the held-out half, what will the AUC and the kappa be?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+0.614 {'cut': 0.1615, 'J': 0.271, 'notes': 90, 'right': 38, 'auc': 0.608, 'confusion': (37, 31, 1, 21), 'kappa': (0.644, 0.46, 0.341), 'kappa at 0.5': (0.578, 0.578, 0.0)}
+```
+
+</details>
+
+*Why:* The first number is the AUC of `p` on all 180 notes, 0.614: a right note has a higher `p` than a wrong one in 61 percent of random pairs, a little above chance. The dictionary is the held-out half. The cut chosen on the calibration orders is 0.1615, with J = 0.271 there. The held-out half has 90 notes, 38 of them right; its AUC is 0.608; the confusion counts are 37 true positives, 31 false positives, 1 false negative and 21 true negatives; agreement 0.644, chance agreement 0.46 and kappa 0.341. At the fixed cut of 0.5, the cut of the word, kappa is 0.0. So on notes it was not tuned on, the cut gives a kappa of 0.341 against the golden check, but weakly: the cut calls 68 of the 90 held-out notes right (37 + 31), and of the 52 wrong notes it calls 31 right. The cut sits low: three notes in four are above it, so almost every right note is too. An AUC of 0.608 on 38 right and 52 wrong notes is not far from 0.5, and the next step shows that it should not be read as a measure of correctness. The probability varies where the word did not. The cut had to be chosen on other notes: chosen on these 90, the kappa would have been a statement about how well a cut fits them. Whether the variation follows the correctness of the notes is the next question: this pool holds three writers.
+
+In symbols, the AUC of the `auc` function, with $$P$$ the set of right notes, $$N$$ the set of wrong ones and $$s_i$$ the $$p$$ of note $$i$$, is
+
+$$
+\text{AUC} = \frac{1}{|P|\,|N|} \sum_{i \in P} \sum_{j \in N} \Bigl( \mathbf{1}[s_i > s_j] + \tfrac{1}{2}\,\mathbf{1}[s_i = s_j] \Bigr)
+$$
+
+so every pair of one right and one wrong note counts 1 when the right note has the higher $$p$$, one half when the two $$p$$ are equal, and 0 otherwise (the code's own definition, written out in `auc`). On all 180 notes there are $$81 \times 99 = 8{,}019$$ such pairs, and an AUC of 0.614 means about 4,900 of them (0.614 × 8,019) are in the right order. On the 90 held-out notes there are $$38 \times 52 = 1{,}976$$ pairs and the AUC is 0.608. Youden's J of a cut $$c$$ is
+
+$$
+J(c) = \frac{\#\{\text{right notes with } p > c\}}{|P|} - \frac{\#\{\text{wrong notes with } p > c\}}{|N|}
+$$
+
+the share of right notes above the cut minus the share of wrong notes above it, between -1 and 1; the code tries every middle point and 0.5 on the calibration half and keeps the cut with the largest $$J$$ (0.271, at 0.1615). On the held-out half, at that cut, the two shares are $$37/38 = 0.974$$ of the right notes and $$31/52 = 0.596$$ of the wrong ones; the notebook prints $$J$$ only for the calibration half. The kappa of the held-out cut, from its confusion counts, is: $$p_o = (37 + 21)/90 = 0.644$$; the cut says yes to $$37 + 31 = 68$$ notes, $$p_x = 68/90$$, and the check to $$37 + 1 = 38$$, $$p_y = 38/90$$, so $$p_e = (68 \times 38 + 22 \times 52)/90^{2} = 0.460$$ and $$\kappa = (0.644 - 0.460)/(1 - 0.460) = 0.341$$.
+
+**Idea.** The pool mixes three writers, and the judge's probability might follow the writer and not the note: a writer whose style gets a lower `p` looks wrong whatever its notes say, and a score computed on the pool would then measure style. The check is to score `p` inside each writer, where the style is the same for every note. A second question is how sure the held-out numbers are. The notes of one order are not independent, so the interval resamples the 30 held-out orders with replacement, all the notes of an order together, keeps the cut of the calibration half, and reads the middle 95 percent of the AUC and of the kappa over 2,000 resamples.
+
+**Try it:** for each writer print the number of right and wrong notes, the AUC of `p` against the golden check, and the mean `p` of its right and of its wrong notes; then the mean `p` of each writer; then the middle 95 percent of the held-out AUC and kappa over 2,000 resamples of the 30 held-out orders.
+
+```python
+writers = [item["writer"] for item in pool]
+for w in ["A", "B", "SmolLM2"]:                                                # the AUC of p inside one writer
+    idx = [i for i, name in enumerate(writers) if name == w]
+    right_p, wrong_p = [p_yes[i] for i in idx if truth[i]], [p_yes[i] for i in idx if not truth[i]]
+    print(w, len(right_p), len(wrong_p), auc([p_yes[i] for i in idx], [truth[i] for i in idx]), round(statistics.mean(right_p), 3), round(statistics.mean(wrong_p), 3))
+print({w: round(statistics.mean(p for p, name in zip(p_yes, writers) if name == w), 3) for w in ["A", "B", "SmolLM2"]})
+
+test_orders = sorted(set(range(len(ORDERS))) - CALIBRATION)                     # the 30 held-out orders
+notes_of = {o: [i for i, item in enumerate(pool) if item["order"] == o] for o in test_orders}
+cut = held_out(p_yes, truth, [item["order"] for item in pool])["cut"]           # the cut of the calibration half stays fixed
+rng, aucs, kappas = random.Random(SEED), [], []
+for _ in range(2000):
+    idx = [i for o in (rng.choice(test_orders) for _ in test_orders) for i in notes_of[o]]
+    scores, labels = [p_yes[i] for i in idx], [truth[i] for i in idx]
+    aucs.append(auc(scores, labels))
+    kappas.append(kappa([s > cut for s in scores], labels)[2])
+print("held-out, orders resampled: AUC", (sorted(aucs)[50], sorted(aucs)[1949]), "kappa", (sorted(kappas)[50], sorted(kappas)[1949]))
+```
+
+**Predict:** Will the AUC inside a writer be as high as the pooled 0.614 for each of the three writers? How wide will the interval of the held-out AUC be?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+A 13 47 0.383 0.255 0.26
+B 16 44 0.834 0.169 0.144
+SmolLM2 52 8 0.623 0.251 0.228
+{'A': 0.259, 'B': 0.15, 'SmolLM2': 0.248}
+held-out, orders resampled: AUC (0.547, 0.673) kappa (0.229, 0.446)
+```
+
+</details>
+
+*Why:* The first three lines are the AUC of `p` inside each writer, with the number of right and wrong notes and the mean `p` of each: `A` 13 right and 47 wrong, AUC 0.383 (mean `p` 0.255 for right notes, 0.26 for wrong ones); `B` 16 and 44, AUC 0.834 (0.169 and 0.144); SmolLM2 52 and 8, AUC 0.623 (0.251 and 0.228). The fourth line is the mean `p` of all the notes of each writer: `A` 0.259, `B` 0.15, SmolLM2 0.248. The notes of writer `B`, the letters that start with a greeting, get a lower `p` than the notes of the other two writers whatever the golden check says, and 52 of the 81 right notes are SmolLM2's, so the pooled AUC of 0.614 and the held-out kappa of 0.341 can be a measure of writer style and not of correctness. Inside a writer there is no single signal: the AUC is below chance for `A`, high for `B` and in between for SmolLM2, and each rests on few notes (13 and 16 right notes, 8 wrong ones). The last line is the middle 95 percent of the held-out AUC when the 30 held-out orders are resampled as units, 0.547 to 0.673, and of the kappa, 0.229 to 0.446: the held-out numbers are not exact, and the interval measures only the choice of orders, not the mix of writers. What the lesson can say is limited: the probability of this 350M judge varies where its word did not, and this pool cannot show that the variation follows the correctness of the notes. A pooled AUC can be writer style: split it by writer.
+
+In symbols, the order-resampled bootstrap repeats this 2,000 times: draw 30 orders at random with replacement from the 30 held-out orders, $$j_1, \dots, j_{30}$$; take all the notes of each drawn order (three notes for each, so every resample holds $$30 \times 3 = 90$$ notes, an order drawn twice counting twice); keep the cut of the calibration half; compute the AUC and the kappa of the resample. Sort each list as $$s_{(1)} \le \dots \le s_{(2000)}$$ and report $$[s_{(51)},\ s_{(1950)}]$$, the code's positions 50 and 1,949, as in unit 1. The statistics of the resamples are the same functions as for the held-out half, whose AUC is 0.608 and kappa 0.341, and the intervals are 0.547 to 0.673 and 0.229 to 0.446. Resampling whole orders keeps the three notes of an order together, which is why the unit of the draw is the order and not the note.
+
+**Idea.** A narrow question has an answer that a program can check. Here the program is the last part of the golden check: the note contains the total. The judge is asked about that one fact, with the true total in the prompt: "Does this note state the total `$X.XX`? Answer yes or no." The pool is the 180 notes and, for every note that contains the true total, a copy of it with the total changed by one dollar. A judge is trusted for a question like this only after it has been checked against the program, and only for what the check covers.
+
+**Try it:** ask the narrow question for every item and print the number of items, how many are written notes and how many are changed copies, how many the program says state the total and how many of those are written notes; then the judge's words, the confusion counts and kappa of its word against the program; then the AUC of `p`, the confusion counts of `p` cut at 0.5, and the lowest and highest `p`.
+
+```python
+def wrong_total(item):
+    """The same note with its total changed by one dollar."""
+    total = ORDERS[item["order"]]["total"]
+    return item["note"].replace(total, f"${float(total[1:]) + 1:.2f}")
+
+
+narrow = [{"order": item["order"], "note": item["note"], "kind": "written"} for item in pool]
+narrow += [{"order": item["order"], "note": wrong_total(item), "kind": "changed"} for item in pool if ORDERS[item["order"]]["total"] in item["note"]]
+fact = [ORDERS[c["order"]]["total"] in c["note"] for c in narrow]               # the program check of the same fact
+narrow_answers = [ask_yes_no(f"Note: {c['note']}\n\nQuestion: Does this note state the total {ORDERS[c['order']]['total']}? Answer yes or no.") for c in narrow]
+narrow_yes = [w.startswith("yes") for w, _, _ in narrow_answers]
+narrow_p = [p for _, p, _ in narrow_answers]
+print(len(narrow), sum(c["kind"] == "written" for c in narrow), sum(c["kind"] == "changed" for c in narrow), sum(fact), sum(f for f, c in zip(fact, narrow) if c["kind"] == "written"))
+print(Counter(w for w, _, _ in narrow_answers), confusion(narrow_yes, fact), kappa(narrow_yes, fact))
+print(auc(narrow_p, fact), confusion([p > 0.5 for p in narrow_p], fact), round(min(narrow_p), 3), round(max(narrow_p), 3))
+```
+
+**Predict:** How well will the judge's word and its probability agree with the program?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+352 180 172 172 172
+Counter({'no': 180, 'yes': 172}) (172, 0, 0, 180) (1.0, 0.5, 1.0)
+1.0 (172, 0, 0, 180) 0.017 0.936
+```
+
+</details>
+
+*Why:* The first line is the 352 items: 180 written notes and 172 changed copies, of which the program says 172 state the true total, and all 172 are written notes: of the 180 written notes 172 contain the total and 8 do not, and every changed copy is wrong by construction. The second line is the judge's words, `yes` 172 times and `no` 180 times, against the program: 172 true positives, no false positives, no false negatives, 180 true negatives, agreement 1.0, chance agreement 0.5 and kappa 1.0. The third line is the probability: AUC 1.0, the same counts at the cut of 0.5, and `p` between 0.017 and 0.936. On this question the judge agrees with the program on all 352 items. The test is easy: 172 of the 180 negatives are copies in which one number was changed by a dollar, and only 8 are written notes. What it shows is that, in notes like these, where the wrong note is the same note with one number changed, this small judge can check whether a given number is in a note, and the only reason to say so is that it was checked against a program.
+
+<Aside type="tip" title="Remember">
+
+- Compare two systems on the same items and count the items on which they differ: an exact sign test and a paired bootstrap interval of the gain say whether a gap is more than chance. Here 17 differing orders split 7 and 10, a tie.
+- Pairing is the right comparison; it narrows the interval when the two systems tend to fail on the same items.
+- Print what each writer wrote before the notes are used: a pass count cannot tell a note from a copy of the order.
+- A model's word is one reading of it and its probability is another: here the word was `no` for all 180 notes (kappa 0.0) and the probability ran from 0.056 to 0.348. Choose the cut on one half of the notes and judge it on the other.
+- Split the score by writer: a pooled AUC can be writer style. Here the AUC was 0.383, 0.834 and 0.623 for the three writers, and the mean `p` of writer `B` was 0.15 against 0.259 and 0.248.
+- Check a judge against a program on a narrow question before trusting it, and say how easy the check was: 172 of the 180 negatives were changed copies.
+
+**Common trap:** a model's word is its verdict. Here the word was `no` for all 180 notes and kappa was 0.0; and the probability behind it is not the answer either until the score is split by writer.
+
+</Aside>
+
+<Aside type="note" title="Want to try the bigger model?">
+
+Optional. The setup cell holds `MODEL_ID`: comment out the `granite-4.0-350m` line and remove the `#` from the `granite-4.0-1b` line, and the notebook writes and judges with IBM's larger model, with nothing else changed. The whole notebook was not run that way. The tests of this lesson were run with the 1B model as the judge in a separate script, on the same 180 notes (written by the 350M model and by SmolLM2, because notes written by the 1B model were not kept), the same split and the same rule for the cut, on the same shared CPU machine. Every figure below is from that run. The 1B model has 1,631,750,144 numbers against 352,379,904, 4.6 times as many.
+
+- **Single notes (unit 2).** The 1B judge's word was `yes` for 179 of the 180 notes and `no` for one, so kappa of the word is 0.009 (agreement 0.456, chance agreement 0.451). Its `p` ranges from 0.390 to 0.976 (mean 0.871) and the AUC is 0.909. The cut chosen on the calibration half is 0.8739; on the held-out half the AUC is 0.879, the counts are 30 true positives, 11 false positives, 8 false negatives and 41 true negatives, and kappa is 0.572. This is one 90-note split with the writers not controlled, like the pooled 350M numbers; the pilot saved no `p` per note, so there is no AUC per writer.
+- **The narrow question.** Its word, and its probability cut at 0.5, agree with the program on 350 of the 352 items: 171 true positives, 1 false positive, 1 false negative and 179 true negatives, kappa 0.989.
+- **As a writer.** In an earlier version of this notebook with the 1B model as the writer, prompts `A` and `B` passed the golden check for 56 and 58 of the 60 orders, against 13 and 16 for the 350M model.
+- **Time and memory, for the 1B and the 350M model.** Loading took 48.7 and 22.8 seconds; the single-note test 464.0 and 95.7 seconds; the narrow question 640.4 and 149.5. The peak memory of the script was 9,813 and 2,491 MB with one model in memory; the notebook, which holds two models, peaked at 3,898 MB on 350M.
+
+So the larger judge writes `yes` where the small one writes `no`, and in both cases the word misleads (kappa 0.009 and 0.0). Its held-out numbers are higher (kappa 0.572 against 0.341, AUC 0.879 against 0.608), on one split with the writers not controlled, so the lesson does not say how much of the difference is correctness. A free GPU runtime on Colab may be faster; it was not measured.
+
+</Aside>
+
+## Finish it
+
+<Exercise id="ml-engineer-evaluating-generative-models-1">
+
+**Kappa by hand.** Two raters, with numbers written for this exercise (no model is involved), rated 40 notes as friendly: both said yes for 24 notes, only rater 1 for 6, only rater 2 for 2, and both said no for 8. The lists are built below. Use `kappa` from the setup of the orders and put in `answer_1` the list of observed agreement, chance agreement and kappa, as it returns them. Expected: `answer_1` is a list of three numbers.
+
+```python
+rater_1 = [True] * 24 + [True] * 6 + [False] * 2 + [False] * 8
+rater_2 = [True] * 24 + [False] * 6 + [True] * 2 + [False] * 8
+answer_1 = None  # replace None with the three numbers that kappa(rater_1, rater_2) returns, as a list
+```
+
+<details>
+<summary>Hint</summary>
+
+`kappa` returns a tuple of three numbers; `list(...)` makes a list of it.
+
+</details>
+
+<details>
+<summary>Half-solution</summary>
+
+```python
+answer_1 = list(kappa(rater_1, rater_2))
+```
+
+</details>
+
+<Solution>
+
+```python
+rater_1 = [True] * 24 + [True] * 6 + [False] * 2 + [False] * 8
+rater_2 = [True] * 24 + [False] * 6 + [True] * 2 + [False] * 8
+answer_1 = list(kappa(rater_1, rater_2))
+```
+
+The answer is `[0.8, 0.575, 0.529]`. The two raters agree on 32 of the 40 notes (24 both yes and 8 both no), so the observed agreement is 0.8. Rater 1 says yes to 30 notes (0.75) and rater 2 to 26 (0.65); if each kept their own share of yes answers and answered at random, they would agree on 0.75 x 0.65 + 0.25 x 0.35 = 0.575 of the notes. Kappa is (0.8 - 0.575) / (1 - 0.575) = 0.529: they agree on 80 percent of the notes, and that is about half of the way from chance agreement to perfect agreement.
+
+</Solution>
+
+</Exercise>
+
+## On your own
+
+<Exercise id="ml-engineer-evaluating-generative-models-2">
+
+**Half the orders.** Before you start, say in one sentence what you expect: with half of the orders the two prompts should still not be told apart. Then write the cell yourself, in the empty cell of the notebook: for the first 30 orders only, count the orders where only prompt `A` passes and where only prompt `B` passes, run the exact sign test of unit 1 on those two counts, and put `[only A, only B, p-value]` in `answer_2`. Expected: `answer_2` is a list of two whole numbers and a p-value.
+
+<details>
+<summary>Hint</summary>
+
+`pass_a[:30]` and `pass_b[:30]` hold the first 30 results; count with `sum(x and not y for x, y in zip(...))` as in unit 1, then call `sign_test(a_only, b_only)`.
+
+</details>
+
+<details>
+<summary>Half-solution</summary>
+
+```python
+a_30, b_30 = pass_a[:30], pass_b[:30]
+a_only = ...
+b_only = ...
+answer_2 = [a_only, b_only, sign_test(a_only, b_only)]
+```
+
+</details>
+
+<Solution>
+
+```python
+a_30, b_30 = pass_a[:30], pass_b[:30]
+a_only = sum(x and not y for x, y in zip(a_30, b_30))
+b_only = sum(y and not x for x, y in zip(a_30, b_30))
+answer_2 = [a_only, b_only, sign_test(a_only, b_only)]
+```
+
+The answer is `[5, 4, 1.0]`: the two prompts differ on 9 of the first 30 orders, 5 and 4. A fair coin splits 9 orders 5 and 4, or more unevenly, with chance 1.0, because 5 and 4 is the most even split of 9 there is. With half of the orders the test has even less to go on than with all 60, where it found 7 and 10 (p = 0.629): a tie again, and a reminder that a tie is not a proof of no difference.
+
+</Solution>
+
+</Exercise>
+
+## Check yourself
+
+1. Without looking back: a model that judges says `no` to every note you give it. What can you still find out about it, and how?
+
+   <details>
+   <summary>answer</summary>
+
+   Read the probability of its answer instead of the word, choose a cut on one half of the notes and score it on the other half, against a check you trust, and split the score by writer before reading it.
+
+   </details>
+
+<Exercise id="ml-engineer-evaluating-generative-models-3">
+
+**Spot the flaw.** A colleague writes 20 new wordings of the note prompt, scores each on the same 60 orders against prompt `A` with the sign test of unit 1, and reports the best: it beats `A` with p = 0.03, so the wording is better. Suppose that none of the 20 wordings is really better than `A`, that the 20 tests are independent, and that each test gives p below 0.05 with chance 0.05 when nothing is better. Put in `answer_3` the chance that at least one of the 20 tests still gives p below 0.05, rounded to 3 decimals. Expected: `answer_3` is a number between 0 and 1.
+
+```python
+answer_3 = None  # replace None with the chance, rounded to 3 decimals
+```
+
+<details>
+<summary>Hint</summary>
+
+One test stays below 0.05 with chance 0.05 when nothing is better, so it stays above with chance 0.95. All 20 stay above with chance 0.95 to the power 20.
+
+</details>
+
+<details>
+<summary>Half-solution</summary>
+
+```python
+answer_3 = round(1 - ..., 3)
+```
+
+</details>
+
+<Solution>
+
+```python
+answer_3 = round(1 - 0.95 ** 20, 3)
+```
+
+The answer is 0.642: if each test gives p below 0.05 with chance 0.05 when nothing is better, one test stays above with chance 0.95 and all 20 stay above with chance 0.95 to the power 20, so at least one test gives p below 0.05 with chance 1 - 0.95 ** 20 = 0.642. A sign test on 60 orders is discrete, so its true chance of p below 0.05 under no difference is a little below 5 percent, and the chance for 20 tests is about 0.64, a little less. The colleague's p = 0.03 is the best of 20 tries, and the best of many tries is what chance alone often gives. Report how many wordings were tried, and test the winner on new orders.
+
+</Solution>
+
+</Exercise>
+
+**Can you do it?** *I can compare two systems on the same items with an exact test and an interval, read a judge's probability and score it on notes it was not tuned on and by writer, and check a narrow question against a program.*
+Test: Exercise ml-engineer-evaluating-generative-models-2, done from the notebook without opening the hints.
+
+The pattern to remember: **pair the items, test the orders where the systems differ, read the probability and not only the word, choose the cut on one half and judge it on the other, split the score by writer, and check a narrow question against a program.**

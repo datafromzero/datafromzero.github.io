@@ -1,0 +1,524 @@
+---
+id: ml-engineer-gpus-on-free-tiers
+title: 'GPUs on free tiers: Colab and Kaggle in practice'
+short_title: GPUs on free tiers
+description: 'Train on a free GPU without losing work: sessions, quotas, checkpoints and memory limits on Colab and Kaggle.'
+stage: ml-engineer
+order: 270
+level: advanced
+duration: 75
+objectives:
+  - Read what Colab and Kaggle publish about their free sessions and check what a session gave you
+  - Time the same training loop on a CPU or a GPU without fooling yourself
+  - Work out the memory of training, and use batch size, accumulation and mixed precision against it
+  - Save a checkpoint that continues exactly, and say what stays unreproducible
+prerequisites:
+  - ml-engineer-deep-learning-training-practice
+  - ml-engineer-neural-networks-and-training-loop
+notebook: notebooks/ml-engineer/ml-engineer-gpus-on-free-tiers.ipynb
+reviewed: 2026-11-28
+sources:
+  - title: Google Colab FAQ (accessed 2026-11-28)
+    url: https://research.google.com/colaboratory/faq.html
+  - title: 'Kaggle documentation: Notebooks, environment and resources (accessed 2026-11-28)'
+    url: https://www.kaggle.com/docs/notebooks
+  - title: 'Kaggle documentation: Efficient GPU usage tips (accessed 2026-11-28)'
+    url: https://www.kaggle.com/docs/efficient-gpu-usage
+  - title: 'PyTorch documentation: CUDA semantics, asynchronous execution and memory management, version 2.15 (accessed 2026-11-28)'
+    url: https://docs.pytorch.org/docs/2.15/notes/cuda.html
+  - title: 'PyTorch documentation: Automatic Mixed Precision package, torch.amp, version 2.15 (accessed 2026-11-28)'
+    url: https://docs.pytorch.org/docs/2.15/amp.html
+  - title: 'PyTorch documentation: Automatic Mixed Precision examples, version 2.15 (accessed 2026-11-28)'
+    url: https://docs.pytorch.org/docs/2.15/notes/amp_examples.html
+  - title: 'PyTorch documentation: Reproducibility, version 2.15 (accessed 2026-11-28)'
+    url: https://docs.pytorch.org/docs/2.15/notes/randomness.html
+  - title: 'PyTorch tutorials: Saving and loading models, general checkpoint (accessed 2026-11-28)'
+    url: https://docs.pytorch.org/tutorials/beginner/saving_loading_models.html
+status: draft
+---
+
+TODO(owner): Draft written by the team (D24); the owner edits and approves. Environment: a Colab notebook that runs on a CPU runtime and on a GPU runtime (the cells choose the device), because the lesson is about those sessions; D60. What ran: the whole notebook from the top with the solutions injected, on a 4-core Linux machine with two CPU threads and no GPU (PyTorch 2.15.0 CPU build, torchvision 0.29.2); peak memory 1.5 GB. What did not run, and the lesson says so: Colab, Kaggle, any GPU, so no GPU number appears anywhere; the `float16` recipe with a gradient scaler, `torch.cuda.synchronize`, the GPU settings for reproducibility, a GPU's memory figures. The Colab and Kaggle figures come from their official pages as opened on 2026-11-28; the Kaggle pages draw their text with JavaScript, so they were read in a headless browser; Colab publishes no usage limits (its FAQ says so), which the lesson says; the two Kaggle pages give different idle figures (20 and 60 minutes), which the lesson shows side by side. Makers checked: Fashion-MNIST by Zalando Research (MIT), PyTorch and torchvision. Every maker was checked against the D62 list.
+
+## The question
+
+A teammate trains small image models in <Term id="glossary-colab">Colab</Term> and asks whether a GPU is worth chasing. The two free services say little in numbers, and a session can end at any moment. *What do Colab and Kaggle say they give, how do you time and fit a training loop on a borrowed machine, and what do you save so that losing the session costs minutes?* What the official pages state, as opened on 2026-11-28:
+
+| | Colab, free of charge (FAQ) | Kaggle Notebooks (documentation) |
+|---|---|---|
+| Session length | at most 12 hours, depending on availability and usage patterns | 12 hours of execution for a CPU or GPU session (notebooks page) |
+| GPU | types "vary over time"; none is named | a Tesla P100 can be added for free; the page also lists a two-T4 option (notebooks page) |
+| Weekly GPU quota | not published | 30 hours, "or sometimes higher depending on demand and resources" (efficient GPU usage page) |
+| Idle | runtimes time out when idle; the length is not published | two figures: "20 minutes of idle time for your interactive session" while editing (notebooks page) and a 60 minute idle timeout for interactive sessions (efficient GPU usage page); the pages do not say how the two fit together |
+| Memory | "a standard system memory profile", no figure | 29 GB of RAM with a GPU, 30 GB with a CPU only (notebooks page) |
+| Files | the virtual machine is deleted when idle (FAQ) | 20 GB in `/kaggle/working` is saved automatically (notebooks page) |
+
+The pictures of the lesson are the 10,000 gray 28 by 28 pictures of Fashion-MNIST (Zalando Research, MIT license) that lesson MLE20 uses, and the network is its small convolutional one.
+
+By the end you can read those limits and know which are not published, check what a session gave you, time a loop with the clock set right, work out whether a batch fits before you run it, and save a checkpoint from which training continues exactly.
+
+<Aside type="note" title="You already know this">
+
+**Match.** In *Training deep models well* (MLE6) a batch size and a learning rate changed how far a network got in a fixed number of epochs, and early stopping kept a copy of the numbers of the lowest validation point. A checkpoint is that copy, written to a file.
+
+**Diverge.** There the machine was your own and always there. A free session is borrowed: it has limits you cannot read in full, its memory is a hard wall, and what is in it is lost when it ends.
+
+</Aside>
+
+## Warm-up
+
+Try each one from memory, then open the answer. Forgot? Follow the link back to that part of the lesson: looking back is part of the review.
+
+1. In lesson [*Training deep models well: regularization and transfer learning*](/ml-engineer/deep-learning-training-practice/#3-batch-size-and-learning-rate) (MLE6), how many updates does one epoch make on the 10,021 fitting people with batches of 256, and how many do 10 epochs make?
+
+   <details>
+   <summary>answer</summary>
+
+   40 updates in an epoch (10,021 people in batches of 256, the last batch smaller) and 400 in 10 epochs.
+
+   </details>
+
+2. In lesson [*Training deep models well: regularization and transfer learning*](/ml-engineer/deep-learning-training-practice/#2-early-stopping) (MLE6), what does `model.load_state_dict(best_state)` give the network at the end of training?
+
+   <details>
+   <summary>answer</summary>
+
+   The numbers of the lowest validation point, which early stopping had copied with `copy.deepcopy(model.state_dict())`.
+
+   </details>
+
+## The big idea
+
+A free GPU is a borrowed machine with limits: ask it what it has, time a loop with the device waited for, work out the memory before you run, and write a checkpoint that holds everything the loop reads.
+
+## Learn by doing
+
+About 75 minutes, 4 new ideas: what a session gives and how to time a loop, memory and batch size, mixed precision, a checkpoint that continues exactly. The notebook runs on a CPU runtime or a GPU runtime, and the cells choose the device. Every number printed in this lesson is from a CPU run on a 4-core machine with two threads. No GPU was available for it, so no GPU number appears: where a GPU changes a result, the lesson says so and shows the line that would measure it. The setup cells downloaded Fashion-MNIST (about 30 MB), made the 10,000 pictures `Xf` to learn from and 5,000 `Xv` to check with, and defined the small convolutional network `make_cnn` (5,258 numbers), a wider one `make_wide` (110,986 numbers) and `fit`, which trains for a number of epochs.
+
+<OpenInColab />
+
+### 1. What you got, and how to time it
+
+**Idea.** A session reports what it has: the device, the CPU, the memory. Read it before you plan, because Colab says that the types of GPU it offers vary over time. A timer is easy to fool on a GPU. The PyTorch page on CUDA says that GPU operations are asynchronous by default, queued and not necessarily executed until later, and that time measurements without synchronization are not accurate: call `torch.cuda.synchronize()` before reading the clock. The `sync()` of the notebook does that on a GPU and nothing on a CPU, so the same harness works on both.
+
+**Try it:** print what this session has, then time one epoch of the small network on the 10,000 pictures with batches of 32, 128 and 512, after one epoch of warm-up, as the median of three timings.
+
+```python
+def describe():
+    """What this session has: the device, the CPU, the memory."""
+    info = {"device": DEVICE, "threads": torch.get_num_threads(), "cores": os.cpu_count()}
+    with open("/proc/meminfo") as handle:
+        info["ram_gb"] = round(int(handle.readline().split()[1]) / 1e6, 1)           # the first line is MemTotal, in kB
+    if DEVICE == "cuda":
+        info["gpu"] = torch.cuda.get_device_name(0)
+        info["gpu_gb"] = round(torch.cuda.mem_get_info()[1] / 1e9, 1)
+    return info
+
+
+print(describe())
+
+
+def seconds_per_epoch(batch, epochs=2):
+    """Mean seconds of one epoch of the small network, after one epoch of warm-up."""
+    torch.manual_seed(SEED)
+    model = make_cnn().to(DEVICE)
+    optimizer = torch.optim.SGD(model.parameters(), lr=0.02, momentum=0.9)
+    fit(model, 1, batch=batch, optimizer=optimizer)                                  # warm-up: the first call loads libraries and picks algorithms
+    sync()
+    start = time.perf_counter()
+    fit(model, epochs, batch=batch, optimizer=optimizer)
+    sync()
+    return (time.perf_counter() - start) / epochs
+
+
+timings = {batch: statistics.median([seconds_per_epoch(batch) for _ in range(3)]) for batch in (32, 128, 512)}      # the median of three timings: one timing alone can be off
+print({batch: round(seconds, 2) for batch, seconds in timings.items()}, round(timings[32] / timings[512], 1), "times")
+```
+
+**Predict:** On a CPU, will the epoch with the largest batch be shorter or longer than with the smallest, and by about how many times?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+{'device': 'cpu', 'threads': 2, 'cores': 4, 'ram_gb': 16.5}
+{32: 0.87, 128: 0.41, 512: 0.66} 1.3 times
+```
+
+</details>
+
+*Why:* The first line is what this session has: a CPU, 2 threads of the 4 cores, 16.5 GB of memory. On a GPU runtime the same cell would add the name of the GPU and its memory, `gpu` and `gpu_gb`, and `DEVICE` would read `cuda`; it was not run on one. The second line is the seconds of one epoch: 0.87 with batches of 32, 0.41 with 128 and 0.66 with 512, and the last number is the epoch at 32 over the epoch at 512, 1.3. Batches of 32 were the slowest in every recorded run of this cell, 0.84 to 0.96 seconds in four runs; batches of 128 and 512 took 0.41 to 0.64 and 0.40 to 0.70 seconds, and which was shorter changed from run to run, on a machine that other jobs were using. The four runs are listed in the review file of this lesson. One timing is not a measurement, which is why the cell takes the median of three, and even that moves. What this CPU supports is only that very small batches cost more per epoch. A likely reason, not tested here, is that each step has a cost that does not depend on its batch, so 32 takes the most steps. Nothing here says how much faster a GPU would be: that depends on the card and the network, and a network of 5,258 numbers on 28 by 28 pictures is small for a GPU. The same harness answers it on a GPU runtime: `sync()` makes the clock wait for the device.
+
+In symbols, the last number printed is a ratio of two timings, $$t_{32} / t_{512} = 0.87 / 0.66 = 1.3$$ (to one decimal; the cell divides the unrounded medians), and the speed-up of one machine over another for the same loop is the same kind of ratio,
+
+$$
+\text{speed-up} = \frac{t_{\text{CPU}}}{t_{\text{GPU}}}
+$$
+
+with both times taken for the same epochs of the same network after one epoch of warm-up and with the device waited for. A value above 1 means the GPU was faster. This lesson recorded no GPU time, so it states no speed-up: the formula is what the harness would give on a GPU runtime.
+
+### 2. Memory, and a batch that does not fit
+
+**Idea.** Training holds four numbers for each number the network learns when the optimizer is Adam: the number, its gradient and Adam's two running averages, each a 32-bit float of 4 bytes, so 16 bytes. On top of that the backward pass needs the results of the forward pass, which grow with the batch. A GPU's memory is a wall: a batch that needs more stops the run. The PyTorch CUDA page names `torch.cuda.memory_allocated()` and `max_memory_allocated()` to watch it on a GPU; on any device the tensors the forward pass saves for the backward pass can be counted with a hook. When a batch does not fit, a smaller batch is not the only way out: run several small batches, divide each loss by their number and let the gradients add up before one update, which gives the gradient of the big batch.
+
+**Try it:** count the megabytes of state of the wide network, the megabytes its forward pass saves for batches of 64, 128 and 256, and check that four batches of 64, each loss divided by 4, give the same gradient as one batch of 256.
+
+```python
+def state_mb(model):
+    """Megabytes for the numbers, their gradients and Adam's two averages: 16 bytes for each number."""
+    return count(model) * 16 / 1e6
+
+
+def saved_mb(model, batch):
+    """Megabytes of tensors the forward pass saves for the backward pass (the networks' own numbers are not counted)."""
+    total = [0]
+
+    def keep(tensor):
+        if not isinstance(tensor, nn.Parameter):
+            total[0] += tensor.numel() * tensor.element_size()
+        return tensor
+
+    with torch.autograd.graph.saved_tensors_hooks(keep, lambda tensor: tensor):
+        F.cross_entropy(model(Xf[:batch]), yf[:batch])
+    return total[0] / 1e6
+
+
+wide = make_wide()
+print(count(wide), round(state_mb(wide), 2), "MB of state")
+print({batch: round(saved_mb(wide, batch), 1) for batch in (64, 128, 256)})
+
+
+def gradient(model, images, labels, scale=1.0):
+    loss = F.cross_entropy(model(images), labels) * scale
+    loss.backward()
+
+
+torch.manual_seed(SEED)
+small = make_cnn()
+gradient(small, Xf[:256], yf[:256])
+one_batch = torch.cat([p.grad.flatten() for p in small.parameters()])
+small.zero_grad()
+for part in range(4):
+    gradient(small, Xf[part * 64:(part + 1) * 64], yf[part * 64:(part + 1) * 64], scale=0.25)           # the gradients of the four parts add up in .grad
+four_parts = torch.cat([p.grad.flatten() for p in small.parameters()])
+print(float((one_batch - four_parts).abs().max()) < 1e-6)
+```
+
+**Predict:** If the batch doubles, what happens to the megabytes saved and to the 16 bytes for each number? Will four batches of 64 give the gradient of one batch of 256?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+110986 1.78 MB of state
+{64: 37.6, 128: 74.8, 256: 149.3}
+True
+```
+
+</details>
+
+*Why:* The network learns 110,986 numbers, so its state with Adam is 1.78 MB: small, and the same for any batch. What the forward pass saves is 37.6 MB for 64 pictures, 74.8 for 128 and 149.3 for 256, doubling each time, so it is the batch that fills the memory of a network like this one, not its numbers. The hook counts each tensor each time it is saved and leaves out the network's own numbers, so it is a size of the effect, not the figure `nvidia-smi` would show; PyTorch's page adds that its caching allocator keeps unused memory, which `nvidia-smi` counts as used. The last line is `True`: the four parts and the whole batch differ by less than 1e-6 in every number. A batch of 256 as four of 64 needs a quarter of the saved memory (37.6 against 149.3 MB) and makes the same update.
+
+In symbols, for a network of $$N$$ numbers trained with Adam, each held as a 32-bit float of 4 bytes, the state is the number, its gradient and Adam's two running averages:
+
+$$
+\text{state} = N \times (1 + 1 + 2) \times 4 \ \text{bytes} = 16\,N \ \text{bytes}
+$$
+
+so for the wide network $$16 \times 110{,}986 = 1{,}775{,}776$$ bytes, the 1.78 MB printed (the code counts a megabyte as $$10^{6}$$ bytes). The training loops of this lesson use SGD with momentum, which keeps three numbers for each weight (the number, its gradient and one momentum value), so their state is $$3 \times 4 \times N = 12\,N$$ bytes: the Adam figure is the bigger of the two. The numbers alone, without their gradients and averages, are $$N \times 4$$ bytes in `float32`, and half of that in a 16-bit type. What the forward pass saves grows with the batch $$B$$, close to a straight line $$M(B) \approx a + b\,B$$: from the printed 37.6, 74.8 and 149.3 MB each picture adds about 0.58 MB, and the three values are not exactly in proportion (twice 37.6 is 75.2, against 74.8), so the line has a small constant part. The accumulation check is an identity. The loss of a batch is the mean of the losses $$\ell_i$$ of its pictures, and a mean of 256 values is the mean of the means of four equal parts, so the gradient is too:
+
+$$
+\nabla \left( \frac{1}{256} \sum_{i=1}^{256} \ell_i \right) = \frac{1}{4} \sum_{m=1}^{4} \nabla \left( \frac{1}{64} \sum_{i \in \text{part } m} \ell_i \right)
+$$
+
+The `scale=0.25` of the code is the $$1/4$$, and `.grad` adds up the four gradients before the update. The identity needs equal parts and a loss that is a mean of the pictures, as `F.cross_entropy` gives by default; the printed `True` is that it held to within 1e-6.
+
+### 3. Mixed precision
+
+**Idea.** *Mixed precision* runs the operations that tolerate it in a 16-bit float and keeps the rest in 32 bits. The PyTorch page says that some operations, like linear layers and convolutions, are much faster in the lower precision, and others, like reductions, often need the range of `float32`. There are two 16-bit types. `float16` has a small range and, on a GPU, is used with a gradient scaler: PyTorch's examples say gradient scaling improves convergence by minimizing gradient underflow. `bfloat16` has the range of `float32` with fewer digits, and on a CPU the page says it uses only `torch.autocast`. The first cell shows why `float16` needs the scaler.
+
+**Try it:** print the largest and smallest ordinary value of `float16` and the largest of `bfloat16`, then what happens to a gradient of 1e-8 in `float16`, after being multiplied by 1024, and after being divided by 1024 again. Then train the small network for 3 epochs with batches of 128 in `float32` and with the forward pass in `bfloat16`, and time each.
+
+```python
+half, brain = torch.finfo(torch.float16), torch.finfo(torch.bfloat16)
+print(half.max, half.tiny, brain.max)
+tiny_gradient = torch.tensor(1e-8)
+print(float(tiny_gradient.to(torch.float16)), float((tiny_gradient * 1024).to(torch.float16)), float((tiny_gradient * 1024).to(torch.float16).float() / 1024))
+for precision in [None, "bf16"]:
+    torch.manual_seed(SEED)
+    model = make_cnn().to(DEVICE)
+    sync()
+    start = time.perf_counter()
+    fit(model, 3, batch=128, precision=precision)
+    sync()
+    print(precision or "float32", round(accuracy(model), 3), round(time.perf_counter() - start, 1), "s")
+```
+
+**Predict:** Will the gradient of 1e-8 survive in `float16`, and will `bfloat16` train as well and be faster on this CPU?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+65504.0 6.103515625e-05 3.3895313892515355e+38
+0.0 1.0251998901367188e-05 1.0011717677116394e-08
+float32 0.82 2.0 s
+bf16 0.819 1.8 s
+```
+
+</details>
+
+*Why:* The first line is the largest value of `float16`, 65,504, its smallest ordinary value, 6.1e-05, and the largest value of `bfloat16`, 3.4e38, the range of `float32`. In the second line the gradient of 1e-8 becomes 0.0 in `float16`: it is smaller than the type can hold, so that gradient is lost. Multiplied by 1024 it becomes 1.025e-05, which `float16` holds (below its smallest ordinary value, so with fewer digits), and divided by 1024 again it is 1.0012e-08, close to the 1e-8 it started as but not equal. That is what a gradient scaler does to the loss. In the training lines `float32` reached an accuracy of 0.82 in 2.0 seconds and `bfloat16` 0.819 in 1.8: the same to within 0.001. `bfloat16` is not reliably faster: in four recorded full runs it took 0.2 to 0.3 seconds less in three and 0.4 more in the first (2.0 and 2.4 seconds), on a shared machine; the runs are listed in the review file. The PyTorch page says that some operations, convolutions among them, are much faster in lower precision; on this CPU, with this small network, the gain, when there was one, was about 10 to 15 percent of the time. Whether it shows on a GPU was not run.
+
+In symbols, the scaling of the second line is, for a gradient $$g$$ and a scale $$S$$ (1024 in the cell),
+
+$$
+g \ \longrightarrow\ S\,g \ \longrightarrow\ \text{stored in } \texttt{float16} \ \longrightarrow\ \frac{\text{that value}}{S}
+$$
+
+The first step lifts a value out of the range that rounds to 0: $$10^{-8} \times 1024 = 1.024 \times 10^{-5}$$ is stored as 1.0252e-05, and the last step gives $$1.0252 \times 10^{-5} / 1024 = 1.0012 \times 10^{-8}$$. The gap from $$10^{-8}$$ is $$0.12$$ percent, the rounding of a number below the smallest ordinary value of `float16`, which keeps fewer digits. The time saved by `bfloat16` is a ratio like the others: $$(2.0 - 1.8)/2.0 = 0.10$$ in the run shown, the 10 percent of the text, and the four recorded runs ranged from about 10 to 15 percent in three of them and a loss in the first.
+
+The recipe for a GPU uses `float16` and a scaler, as the PyTorch examples show. The notebook has it in a given cell that runs only when the session has a GPU; it was not run for this lesson:
+
+```python
+scaler = torch.amp.GradScaler("cuda")                                            # multiplies the loss so that small gradients survive float16
+with torch.autocast("cuda", dtype=torch.float16):
+    loss = F.cross_entropy(model(images), labels)
+scaler.scale(loss).backward()
+scaler.step(optimizer)
+scaler.update()
+```
+
+### 4. A checkpoint that continues exactly
+
+**Idea.** A session can end at any time, so training writes a checkpoint. The PyTorch tutorial says that a checkpoint for resuming training must hold more than the network's numbers: the optimizer's state too, because it holds buffers that are updated as the model trains, and, among other things, the epoch you left off on. Here the batches are shuffled with PyTorch's random numbers, so their state belongs in the file as well. PyTorch's reproducibility notes say what a seed does not promise: completely reproducible results are not guaranteed across PyTorch releases, individual commits or platforms, and may not be reproducible between CPU and GPU even with identical seeds.
+
+**Try it:** train 4 epochs without a stop (`straight`). Then train 2 epochs, save a checkpoint, build a new network and a new optimizer as a new session would, load it and train 2 more, once with the optimizer state and once with the network's numbers only. Print the largest difference between a number of each resumed network and `straight`. Then run the 4 epochs again with the same seed, and once with one thread instead of two.
+
+```python
+def new_run():
+    torch.manual_seed(SEED)
+    model = make_cnn().to(DEVICE)
+    return model, torch.optim.SGD(model.parameters(), lr=0.02, momentum=0.9)
+
+
+model, optimizer = new_run()
+fit(model, 4, optimizer=optimizer)
+straight = flat(model)
+
+model, optimizer = new_run()
+fit(model, 2, optimizer=optimizer)
+path = os.path.join(tempfile.mkdtemp(), "checkpoint.pt")
+torch.save({"model": model.state_dict(), "optimizer": optimizer.state_dict(), "rng": torch.get_rng_state(), "epoch": 2}, path)
+print(round(os.path.getsize(path) / 1e3, 1), "kB")
+
+
+def resume(with_optimizer):
+    """A new session: a new network and optimizer, the checkpoint loaded, two more epochs."""
+    model = make_cnn().to(DEVICE)
+    optimizer = torch.optim.SGD(model.parameters(), lr=0.02, momentum=0.9)
+    state = torch.load(path)
+    model.load_state_dict(state["model"])
+    if with_optimizer:
+        optimizer.load_state_dict(state["optimizer"])
+    torch.set_rng_state(state["rng"])
+    fit(model, 2, optimizer=optimizer)
+    return flat(model)
+
+
+print(float((straight - resume(True)).abs().max()), float((straight - resume(False)).abs().max()))
+again = new_run()
+fit(again[0], 4, optimizer=again[1])
+print(float((straight - flat(again[0])).abs().max()))
+torch.set_num_threads(1)
+one_thread = new_run()
+fit(one_thread[0], 4, optimizer=one_thread[1])
+print(float((straight - flat(one_thread[0])).abs().max()))
+torch.set_num_threads(2)
+```
+
+**Predict:** How far from `straight` is each resumed network, and how far is a second run with the same seed and a run with one thread?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+52.1 kB
+0.0 0.052351340651512146
+0.0
+0.03549520671367645
+```
+
+</details>
+
+*Why:* The checkpoint file is 52.1 kB: the 5,258 numbers and as many momentum values take 42 kB, and the rest is the random state and the file's own structure. The resumed network that loaded the numbers, the optimizer state and the random state is 0.0 from `straight`: not one number differs. The one that loaded only the network's numbers, so that the momentum started again from zero, is 0.0524 away at its largest number. A second run with the same seed on the same machine is 0.0 away. A run with one thread instead of two is 0.0355 away: the seed fixed the random numbers, not the machine. A likely reason, not tested here, is that the sums of a CPU matrix product are added in another order with another number of threads, and floating-point sums depend on their order. So a run log needs the thread count, the device and the library versions as well as the seed.
+
+In symbols, the number printed for each resumed run is the largest difference between a number of the run and the same number of `straight`,
+
+$$
+\Delta = \max_{i} \bigl|\, \theta_i^{\text{straight}} - \theta_i^{\text{resumed}} \,\bigr|
+$$
+
+over the 5,258 numbers $$\theta_i$$ of the network: 0.0 means that no number differs at all, and 0.0524 and 0.0355 are the largest single differences, not averages. The size of the file follows the same counting as unit 2: the network's 5,258 numbers and the momentum value kept for each of them are $$2 \times 5{,}258 \times 4 = 42{,}064$$ bytes, the 42 kB of the text, and what is left of the 52.1 kB is the random state and the file's structure.
+
+The settings the PyTorch notes list for a GPU were not run here. They are `torch.manual_seed`, which seeds all devices, CPU and CUDA; `torch.backends.cudnn.benchmark = False` (so that cuDNN picks its algorithm the same way each time, possibly at a cost in speed); `torch.backends.cudnn.deterministic = True`, which the page says controls only the cuDNN algorithm and not other operations; `torch.use_deterministic_algorithms(True)` (which makes PyTorch use deterministic algorithms where they exist and raise an error for an operation that has none, and also covers the cuDNN behavior); and, for a `DataLoader` with several workers, a `worker_init_fn` and a `generator`. The pages opened for this lesson do not say that `use_deterministic_algorithms(True)` needs a further environment setting on CUDA, and the lesson does not claim it: read the documentation of that function for your version. A GPU run with all of them still need not equal a CPU run. One more detail for GPU checkpoints: the notebook saves and restores `torch.get_rng_state()`, the CPU generator, which is the one that shuffles its batches. The page of `torch.set_rng_state` says it only works for CPU, and the page of `torch.cuda.set_rng_state_all` sets the state of all CUDA devices from one saved state for each, so a GPU run that draws random numbers on the GPU (dropout, for example) must save and restore those states as well.
+
+<Aside type="tip" title="Remember">
+
+- Read what the session gave you, and read the tier's page: Colab publishes no usage limits (its FAQ says so) and says the GPU type varies; Kaggle publishes 12 hours a session and a weekly GPU quota of 30 hours or sometimes higher, and two idle figures, 20 and 60 minutes, on two pages.
+- Time a GPU loop with the device waited for; time a CPU loop as the median of a few runs, and expect it to move on a shared machine.
+- Memory is the numbers, their gradients and the optimizer's averages (16 bytes each with Adam) plus what the forward pass saves, which grows with the batch: 37.6, 74.8 and 149.3 MB for 64, 128 and 256 pictures here.
+- Mixed precision needs a gradient scaler with `float16`; here `bfloat16` was not reliably faster on a CPU.
+- A checkpoint holds the numbers, the optimizer state and the random state, and an exact resume differs from a straight run by 0.
+
+**Common trap:** the same seed means the same result. On the same machine one thread gave a different network from two.
+
+</Aside>
+
+## Finish it
+
+<Exercise id="ml-engineer-gpus-on-free-tiers-1">
+
+**Memory of a bigger network.** `bigger` is a network with a convolution of 1 to 48 filters of 3 by 3, a convolution of 48 to 96 filters, a 2 by 2 max pool and a linear layer to 10 classes. Put the number of numbers it learns and the megabytes of training state with Adam (`state_mb`), rounded to 2 decimals, in the list `answer_1`. Expected: `answer_1` is a list of two numbers: a whole number of numbers and a size in megabytes.
+
+```python
+bigger = nn.Sequential(nn.Conv2d(1, 48, 3), nn.ReLU(), nn.Conv2d(48, 96, 3), nn.ReLU(), nn.MaxPool2d(2), nn.Flatten(), nn.Linear(96 * 12 * 12, 10))      # given
+answer_1 = None  # replace None with [the number of numbers, the megabytes of training state rounded to 2 decimals]
+```
+
+<details>
+<summary>Hint</summary>
+
+`count` gives the number of numbers a network learns and `state_mb` the megabytes of state for them.
+
+</details>
+
+<details>
+<summary>Half-solution</summary>
+
+```python
+answer_1 = [count(bigger), round(state_mb(...), 2)]
+```
+
+</details>
+
+<Solution>
+
+```python
+bigger = nn.Sequential(nn.Conv2d(1, 48, 3), nn.ReLU(), nn.Conv2d(48, 96, 3), nn.ReLU(), nn.MaxPool2d(2), nn.Flatten(), nn.Linear(96 * 12 * 12, 10))
+answer_1 = [count(bigger), round(state_mb(bigger), 2)]
+```
+
+[180298, 2.88]: the first convolution has 48 times 9 plus 48 = 480 numbers, the second 96 times 48 times 9 plus 96 = 41,568, and the linear layer 96 times 12 times 12 = 13,824 inputs times 10 plus 10 = 138,250, so 180,298 in all. At 16 bytes each that is 2.88 MB of state: small, as in unit 2. For a network like this one it is the batch that fills the memory.
+
+</Solution>
+
+</Exercise>
+
+## On your own
+
+<Exercise id="ml-engineer-gpus-on-free-tiers-2">
+
+**The largest batch that fits.** Before you start, say in one sentence what you expect: will the megabytes saved for the backward pass of the wide network double each time the batch doubles? Then write the cell yourself, in the empty cell of the notebook: with `saved_mb` and the wide network `wide` of unit 2, find the largest batch among 32, 64, 128, ..., 1,024 whose forward pass saves less than 400 MB, and put that batch and its megabytes, rounded to 1 decimal, in the list `answer_2`. Expected: `answer_2` is a list of two numbers: a batch from the list and its megabytes below 400.
+
+<details>
+<summary>Hint</summary>
+
+Loop over the batches in the order 32, 64, ... and keep the last one whose `saved_mb(wide, batch)` is below 400. A list `[2 ** k for k in range(5, 11)]` gives them.
+
+</details>
+
+<details>
+<summary>Half-solution</summary>
+
+```python
+fits = [batch for batch in (2 ** k for k in range(5, 11)) if saved_mb(wide, batch) < 400]
+```
+
+</details>
+
+<Solution>
+
+```python
+fits = [batch for batch in (2 ** k for k in range(5, 11)) if saved_mb(wide, batch) < 400]
+answer_2 = [fits[-1], round(saved_mb(wide, fits[-1]), 1)]
+```
+
+[512, 298.2]: the megabytes saved double with the batch (37.6, 74.8 and 149.3 for 64, 128 and 256 in unit 2), so a batch of 512 saves 298.2 MB, under the 400 MB limit, and 1,024 would save about twice as much, near 600 MB, over it. The largest batch that fits is 512. The number is the forward pass only: a real limit also holds the state, the gradients of the backward pass and what the library keeps free, so leave room.
+
+</Solution>
+
+</Exercise>
+
+## Check yourself
+
+1. Without looking back: your session ends after 3 of 10 epochs and you had saved only `model.state_dict()` after each epoch. Name two more things the checkpoint needs so that training continues as if nothing had happened, and say how you would check that it did.
+
+   <details>
+   <summary>answer</summary>
+
+   The optimizer's state (the momentum averages) and the state of the random numbers that shuffle the batches; the epoch you stopped at is useful too. Check by training the same number of epochs without a stop and comparing the final numbers: the largest difference should be 0.
+
+   </details>
+
+<Exercise id="ml-engineer-gpus-on-free-tiers-3">
+
+**Spot the flaw.** A colleague writes `resume_wrong`, which loads the numbers and the optimizer state of the checkpoint of unit 4 into a new network and trains 2 more epochs, and reports that it continues exactly, because the accuracy comes out the same as the straight run's. Compare the final numbers with `straight` as unit 4 does, change the function so that it continues exactly, and put the largest difference between a number of the resumed network and of `straight`, rounded to 6 decimals, in `answer_3`. Expected: `answer_3` is a number: the largest difference.
+
+```python
+def resume_wrong():
+    model = make_cnn().to(DEVICE)
+    optimizer = torch.optim.SGD(model.parameters(), lr=0.02, momentum=0.9)
+    state = torch.load(path)
+    model.load_state_dict(state["model"])
+    optimizer.load_state_dict(state["optimizer"])
+    fit(model, 2, optimizer=optimizer)
+    return flat(model)
+
+
+answer_3 = round(float((straight - resume_wrong()).abs().max()), 6)             # colleague: "the accuracy is the same"
+# change resume_wrong so that it continues exactly
+```
+
+<details>
+<summary>Hint</summary>
+
+The batches of an epoch are shuffled with the random numbers of the session. What decides the order of the batches in the two extra epochs, and what did the checkpoint save for it?
+
+</details>
+
+<details>
+<summary>Half-solution</summary>
+
+```python
+torch.set_rng_state(state[...])
+```
+
+</details>
+
+<Solution>
+
+```python
+def resume_wrong():
+    model = make_cnn().to(DEVICE)
+    optimizer = torch.optim.SGD(model.parameters(), lr=0.02, momentum=0.9)
+    state = torch.load(path)
+    model.load_state_dict(state["model"])
+    optimizer.load_state_dict(state["optimizer"])
+    torch.set_rng_state(state["rng"])
+    fit(model, 2, optimizer=optimizer)
+    return flat(model)
+
+
+answer_3 = round(float((straight - resume_wrong()).abs().max()), 6)
+```
+
+0.0. Without the random state the two extra epochs shuffle the batches in another order, so the resumed network ends in another place, although its accuracy can look the same: the colleague compared the accuracy, not the numbers. `torch.set_rng_state(state["rng"])` restores the order, and the resumed network then equals the straight run in every number. The check is the largest difference between the numbers of the two networks, not a score.
+
+</Solution>
+
+</Exercise>
+
+**Can you do it?** *I can read what a Colab or Kaggle session gives and which limits are not published, time a loop on a CPU or a GPU without fooling myself, work out whether a batch fits and shrink it with accumulation, and write a checkpoint that continues a run exactly.*
+Test: Exercise ml-engineer-gpus-on-free-tiers-2, done from the notebook without opening the hints.
+
+The pattern to remember: **ask the session what it has, time with the device waited for, count the memory before the batch, and write a checkpoint that holds everything the loop reads.** This is the last lesson of the deep dive; the main path of the track ends at the capstone, [*Capstone: ship it and prove it works*](/ml-engineer/ml-capstone/) (MLE16).
