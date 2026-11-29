@@ -9,6 +9,7 @@ Uses the Svg class and the colors of da-batch-1.py, as ml-batch-1.py does. Every
 it is drawn in (the block is named above each value), and `--check` fails when a value stands in no sentence of its lesson.
 """
 import importlib.util
+import math
 import re
 import sys
 from pathlib import Path
@@ -48,12 +49,12 @@ def box(s, x, y, w, h, color, head, sub=None):
 
 def arrow_down(s, x, y0, y1):
     s.line(x, y0, x, y1, w=1.5, opacity=0.75)
-    s.poly([(x - 3, y1 - 5), (x, y1), (x + 3, y1 - 5)], "currentColor", w=1.5, opacity=0.75)
+    s.head(x, y1, math.pi / 2)
 
 
 def arrow_right(s, x0, x1, y):
     s.line(x0, y, x1, y, w=1.5, opacity=0.75)
-    s.poly([(x1 - 5, y - 3), (x1, y), (x1 - 5, y + 3)], "currentColor", w=1.5, opacity=0.75)
+    s.head(x1, y, 0)
 
 
 def charts():

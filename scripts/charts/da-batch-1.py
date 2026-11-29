@@ -12,6 +12,7 @@ for top and bottom. Colors were checked with the dataviz validator (light and da
 below 3:1 on the light surface, so every ochre mark carries a visible label. Rerun and paste again when a number changes.
 """
 import html
+import math
 import sys
 from pathlib import Path
 
@@ -104,6 +105,20 @@ class Svg:
             return f'<path d="{d}" fill="none" stroke="{color}" stroke-width="{w:g}" stroke-opacity="{opacity}" stroke-linejoin="round" stroke-linecap="round" />'
 
         xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+        self._add(fn, min(xs), min(ys), max(xs), max(ys))
+
+    def head(self, x, y, angle, size=10.5, opacity=0.75):
+        """An arrow head: the filled triangle of the lesson figures' arrow marker (M0 0 L8 4 L0 8 z, fill-opacity 0.75, 7 units at stroke 1.5),
+        with its tip at (x, y), pointing along `angle` (radians). The one arrow head of the site; never an open V, never a color."""
+        ca, sa = math.cos(angle), math.sin(angle)
+        bx, by = x - size * ca, y - size * sa
+        pts = [(x, y), (bx - size / 2 * sa, by + size / 2 * ca), (bx + size / 2 * sa, by - size / 2 * ca)]
+
+        def fn(dx, dy):
+            d = "M" + " L".join(f"{r1(px + dx)} {r1(py + dy)}" for px, py in pts) + " z"
+            return f'<path d="{d}" fill="currentColor" fill-opacity="{opacity}" />'
+
+        xs, ys = [q[0] for q in pts], [q[1] for q in pts]
         self._add(fn, min(xs), min(ys), max(xs), max(ys))
 
     def circle(self, x, y, r, fill, stroke=None, opacity=None):
