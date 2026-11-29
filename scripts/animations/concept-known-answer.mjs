@@ -38,18 +38,18 @@ export default function make({ id = 'ka' } = {}) {
 	a.chip(20, 98, 'Row 2', { role: 'src', level: 2, w: 84, h: 22 });
 	a.chip(20, 126, 'edge row', { role: 'flt', level: 3, w: 84, h: 22 });
 
-	a.arrow(114, 102, 148, 102, 's-out', { in: 3, draw: true });
+	a.arrow(114, 102, 148, 102, 'ln', { in: 3, draw: true });
 	a.box(150, 82, 80, 40, { role: 'out', title: 'code', fx: { in: 3 } });
-	a.arrow(230, 102, 258, 102, 's-out', { in: 4, draw: true });
+	a.arrow(230, 102, 258, 102, 'ln', { in: 4, draw: true });
 	a.chip(260, 90, 'result', { role: 'out', level: 3, w: 90, fx: { in: 4 } });
 
 	a.box(10, 184, 104, 56, { role: 'grp', title: 'second route', fx: { in: 5 } });
 	a.text(20, 226, 'by hand or SQL', 'f10 mu', { in: 5 });
-	a.arrow(114, 212, 258, 212, 's-grp', { in: 6, draw: true });
+	a.arrow(114, 212, 258, 212, 'ln', { in: 6, draw: true });
 	a.chip(260, 200, 'expected', { role: 'grp', level: 3, w: 90, fx: { in: 6 } });
 
-	a.arrow(305, 116, 305, 148, 's-mat', { in: 7, draw: true });
-	a.arrow(305, 200, 305, 172, 's-mat', { in: 7, draw: true });
+	a.arrow(305, 116, 305, 148, 'ln', { in: 7, draw: true });
+	a.arrow(305, 200, 305, 172, 'ln', { in: 7, draw: true });
 	a.box(240, 150, 110, 22, { role: 'mat', title: 'assert', fx: { in: 7 } });
 	a.text(190, 166, 'must be equal', 'f10 b', { in: 8 }, 'e');
 	return a;

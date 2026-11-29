@@ -43,8 +43,8 @@ export default function make({ id = 'ix' } = {}) {
 	a.text(10, P2 + 14, 'Index: jump to the matching rows', 'f11 b');
 	a.chip(10, P2 + 46, 'index: K → r2, r5', { role: 'mat', level: 3, w: 130, h: 24 });
 	LABEL.forEach((t, i) => a.chip(CX(i), P2 + 96, t, { role: 'src', level: 2, w: 44, flags: t.length > 2 ? [{ role: 'out', level: 4, fx: { in: 3 } }] : [] }));
-	a.arrow(82, P2 + 72, 82, P2 + 94, 's-mat', { in: 2, draw: true });
-	a.arrow(130, P2 + 72, 232, P2 + 94, 's-mat', { in: 2, draw: true });
+	a.arrow(82, P2 + 72, 82, P2 + 94, 'ln', { in: 2, draw: true });
+	a.arrow(130, P2 + 72, 232, P2 + 94, 'ln', { in: 2, draw: true });
 	a.text(10, P2 + 150, 'read 2 rows', 'f11 b', { in: 3 });
 	return a;
 }

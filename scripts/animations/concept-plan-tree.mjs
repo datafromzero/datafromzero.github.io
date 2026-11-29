@@ -40,17 +40,17 @@ export default function make({ id = 'pt' } = {}) {
 	box(14, 212, 110, 28, 'src', 'Scan A');
 	box(216, 212, 110, 28, 'src', 'Scan B');
 
-	a.arrow(69, 210, 69, 188, 's-flt', { in: 3, draw: true });
+	a.arrow(69, 210, 69, 188, 'ln', { in: 3, draw: true });
 	a.text(77, 203, 'all rows', 'f10', { in: 3 });
 	box(14, 156, 110, 28, 'flt', 'Filter', { in: 3 });
 
-	a.arrow(69, 154, 69, 132, 's-mat', { in: 5, draw: true });
+	a.arrow(69, 154, 69, 132, 'ln', { in: 5, draw: true });
 	a.text(77, 147, 'fewer rows', 'f10', { in: 5 });
-	a.arrow(271, 210, 271, 132, 's-mat', { in: 5, draw: true });
+	a.arrow(271, 210, 271, 132, 'ln', { in: 5, draw: true });
 	a.text(279, 176, 'all rows', 'f10', { in: 5 });
 	box(14, 100, 312, 28, 'mat', 'Join', { in: 5 });
 
-	a.arrow(170, 98, 170, 78, 's-grp', { in: 7, draw: true });
+	a.arrow(170, 98, 170, 78, 'ln', { in: 7, draw: true });
 	a.text(178, 91, 'pairs', 'f10', { in: 7 });
 	box(14, 40, 312, 36, 'grp', 'Aggregate', { in: 7 }, 'one row per group');
 	return a;

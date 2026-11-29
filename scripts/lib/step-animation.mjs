@@ -282,10 +282,10 @@ export function anim({ id, w = 360, h, title, desc, steps, loop, caption, phases
 		},
 		/**
 		 * A line with the site arrow head at (x2, y2): the filled triangle of the lesson figures' arrow marker (ARROW_HEAD long and wide,
-		 * 75% opaque, in the line's color), drawn as its own path so that it appears, hides and dims with the line (same `fx`; the head
+		 * 75% opaque, currentColor), drawn as its own path so that it appears, hides and dims with the line (same `fx`; the head
 		 * of a `draw` arrow fades in while the line draws). The line stops where the triangle is as wide as the line.
 		 */
-		arrow(x1, y1, x2, y2, c = 'ln', fx) {
+		arrow(x1, y1, x2, y2, c = 'ln', fx) { // c: 'ln' or 'ln dsh'; an arrow is gray, never a clause color
 			const a = Math.atan2(y2 - y1, x2 - x1);
 			const [ca, sa] = [Math.cos(a), Math.sin(a)];
 			const L = ARROW_HEAD;
@@ -293,9 +293,8 @@ export function anim({ id, w = 360, h, title, desc, steps, loop, caption, phases
 			api.path(`M${num(x1)} ${num(y1)}L${num(sx)} ${num(sy)}`, c, fx);
 			const [bx, by] = [x2 - L * ca, y2 - L * sa];
 			const d = `M${num(x2)} ${num(y2)}L${num(bx - (L / 2) * sa)} ${num(by + (L / 2) * ca)}L${num(bx + (L / 2) * sa)} ${num(by - (L / 2) * ca)}z`;
-			const color = /\bs-(\w+)/.exec(c)?.[1];
 			const { draw, ...rest } = fx ?? {};
-			api.path(d, `ah${color ? ` f-${color}` : ''}`, fx ? rest : undefined);
+			api.path(d, 'ah', fx ? rest : undefined);
 		},
 		/**
 		 * A crow's foot link (lib/erd.mjs): an orthogonal polyline `points` from the parent's key row to the child's key row, with the

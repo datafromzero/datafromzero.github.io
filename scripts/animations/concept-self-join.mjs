@@ -44,7 +44,7 @@ export default function make({ id = 'sj' } = {}) {
 		a.chip(240, Y(i), `Row ${i + 1}`, { role: 'src', level: 2, w: 70, fx: { in: 3 } });
 	});
 	a.move({ dx: 230, at: 2, fx: { in: 2, hide: 3 } }, () => [0, 1, 2, 3].forEach((i) => a.rect(10, Y(i), 70, 24, tint('src', 3), undefined, 6)));
-	PAIR.forEach(([e, b], i) => a.arrow(114, Y(e) + 12, 236, Y(b) + 12, 's-mat', { in: 4 + i, draw: true }));
+	PAIR.forEach(([e, b], i) => a.arrow(114, Y(e) + 12, 236, Y(b) + 12, 'ln', { in: 4 + i, draw: true }));
 	a.text(10, 196, 'Row 1 has no boss, so it has no pair', 'f10', { in: 7 });
 	return a;
 }

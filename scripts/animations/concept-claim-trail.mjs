@@ -41,7 +41,7 @@ export default function make({ id = 'ct' } = {}) {
 	a.text(10, 14, 'Questions before a claim stays', 'f11 b');
 	a.chip(10, 88, 'a claim', { role: 'src', level: 2, w: 90, h: 30 });
 	Q.forEach(([label, phase, y]) => {
-		a.arrow(100, 103, 126, y + 12, 's-mat', { in: phase, draw: true });
+		a.arrow(100, 103, 126, y + 12, 'ln', { in: phase, draw: true });
 		a.chip(130, y, label, { role: phase === 4 ? 'flt' : phase >= 5 ? 'out' : 'mat', level: 2, w: 170, h: 24, c: 'f10', fx: { in: phase } });
 		a.circle(322, y + 12, 8, 'bx', { in: phase });
 		a.circle(322, y + 12, 8, 'f-grp k3', { in: 7 });

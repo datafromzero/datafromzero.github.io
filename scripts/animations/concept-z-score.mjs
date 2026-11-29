@@ -51,7 +51,7 @@ export default function make({ id = 'zsc' } = {}) {
 	a.circle(X(60), AX, 4, tint('src', 4));
 	a.text(X(60) + 2, AX - 12, 'x = 60', 'f10 b', undefined, 'm');
 	// subtract: an arrow from the mean to x, with its label
-	a.arrow(X(40), 56, X(60), 56, 's-out', { in: 2, draw: true });
+	a.arrow(X(40), 56, X(60), 56, 'ln', { in: 2, draw: true });
 	a.text(X(50), 48, 'x − mean = 20', 'f10 b', { in: 2 }, 'm');
 	// divide
 	a.text(10, 166, '20 ÷ 10 = 2 standard deviations', 'f11 b', { in: 4 });

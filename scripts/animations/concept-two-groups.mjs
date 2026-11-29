@@ -58,8 +58,8 @@ export default function make({ id = 'tgp' } = {}) {
 	// the means and the gap
 	a.path(`M${A} ${BASE}V${BASE - H - 12}`, 's-grp dsh', { in: 2 });
 	a.path(`M${B} ${BASE}V${BASE - H - 12}`, 's-mat dsh', { in: 2 });
-	a.arrow(A + 3, 62, B - 3, 62, 's-src', { in: 2, draw: true });
-	a.arrow(B - 3, 62, A + 3, 62, 's-src', { in: 2, draw: true });
+	a.arrow(A + 3, 62, B - 3, 62, 'ln', { in: 2, draw: true });
+	a.arrow(B - 3, 62, A + 3, 62, 'ln', { in: 2, draw: true });
 	a.text((A + B) / 2, 52, 'gap', 'f10 b', { in: 2 }, 'm');
 	a.text(A, BASE + 16, 'mean A', 'f10 mu', { in: 2 }, 'm');
 	a.text(B, BASE + 16, 'mean B', 'f10 mu', { in: 2 }, 'm');

@@ -43,7 +43,7 @@ export default function make({ id = 'sw' } = {}) {
 		a.chip(10, Y(i), `x${i + 1}`, { role: 'src', level: 2, w: 56 });
 		a.chip(230, Y(i), s, { role: 'win', level: 3, w: 80, fx: i ? { in: 2 + i } : undefined });
 		a.chip(104, Y(i), PREV[i], { role: 'win', level: i ? 2 : 1, w: 56, fx: { in: i > 1 ? 5 + i : 6 } });
-		if (i) a.arrow(68, Y(i - 1) + 12, 102, Y(i) + 12, 's-win', { in: i > 1 ? 5 + i : 6, draw: true });
+		if (i) a.arrow(68, Y(i - 1) + 12, 102, Y(i) + 12, 'ln', { in: i > 1 ? 5 + i : 6, draw: true });
 	});
 	a.move({ dy: 30, at: 2 }, () => a.move({ dy: 30, at: 3 }, () => a.move({ dy: 30, at: 4 }, () => a.rect(4, Y(-2) - 3, 68, 90, 's-win', undefined, 8))));
 	return a;

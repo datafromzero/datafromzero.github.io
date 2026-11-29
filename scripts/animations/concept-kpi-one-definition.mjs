@@ -40,8 +40,8 @@ export default function make({ id = 'kpi' } = {}) {
 	a.text(83, 208, 'reads the entry', 'f10', { in: 5 }, 'm');
 	a.text(277, 208, 'reads the entry', 'f10', { in: 5 }, 'm');
 	a.text(180, 176, '≠', 'f11 b', { in: 1, hide: 5 }, 'm');
-	a.arrow(130, 114, 83, 154, 's-out', { in: 5, draw: true });
-	a.arrow(230, 114, 277, 154, 's-out', { in: 5, draw: true });
+	a.arrow(130, 114, 83, 154, 'ln', { in: 5, draw: true });
+	a.arrow(230, 114, 277, 154, 'ln', { in: 5, draw: true });
 	a.badge(160, 163, 'A = B', 'grp', { in: 7 });
 	a.text(180, 208, 'cell by cell', 'f10', { in: 7 }, 'm');
 	return a;

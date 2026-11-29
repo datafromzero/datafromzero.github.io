@@ -34,17 +34,17 @@ export default function make({ id = 'pbl' } = {}) {
 	a.text(10, 14, 'One claim, one challenge', 'f11 b');
 	a.chip(X, 48, 'claim', { role: 'out', level: 2, w: W, h: 26 });
 	a.text(X + W + 14, 65, 'decision first', 'f10');
-	a.arrow(X + W / 2, 74, X + W / 2, 94, 's-flt', { in: 3, draw: true });
+	a.arrow(X + W / 2, 74, X + W / 2, 94, 'ln', { in: 3, draw: true });
 	a.chip(X, 96, 'are you sure?', { role: 'flt', level: 2, w: W, h: 26, fx: { in: 3 } });
 	a.text(X + W + 14, 113, 'a request for the check', 'f10', { in: 3 });
-	a.arrow(X + W / 2, 122, X + W / 2, 142, 's-grp', { in: 5, draw: true });
+	a.arrow(X + W / 2, 122, X + W / 2, 142, 'ln', { in: 5, draw: true });
 	a.chip(X, 144, 'the check you ran', { role: 'grp', level: 2, w: W, h: 26, fx: { in: 5 } });
 	a.text(X + W + 14, 157, 'what it showed', 'f10', { in: 5 });
 	a.text(X + W + 14, 171, 'what it cannot show', 'f10', { in: 5 });
-	a.arrow(X + W / 2, 170, X + W / 2, 190, 's-win', { in: 7, draw: true });
+	a.arrow(X + W / 2, 170, X + W / 2, 190, 'ln', { in: 7, draw: true });
 	a.chip(X, 192, 'what would change it', { role: 'win', level: 2, w: W, h: 26, fx: { in: 7 } });
 	a.text(X + W + 14, 209, 'a number, written first', 'f10', { in: 7 });
 	a.path(`M${X} 205L${X - 18} 205L${X - 18} 61`, 's-ord', { in: 7, draw: true });
-	a.arrow(X - 18, 61, X - 2, 61, 's-ord', { in: 7, draw: true });
+	a.arrow(X - 18, 61, X - 2, 61, 'ln', { in: 7, draw: true });
 	return a;
 }

@@ -58,7 +58,7 @@ export default function make({ id = 'cw' } = {}) {
 			[0, 1, 2].forEach((i) => {
 				row(i);
 				a.rect(120, ry(i), 42, 26, 'bx dsh', undefined, 6);
-				a.arrow(110, ry(i) + 13, 241, y0 + 81, 's-win', { in: 2 + i, hide: 5, draw: true });
+				a.arrow(110, ry(i) + 13, 241, y0 + 81, 'ln', { in: 2 + i, hide: 5, draw: true });
 			});
 			a.g({ in: 5 }, () => {
 				a.rect(245, y0 + 66, 90, 30, tint('win', 3), undefined, 8);

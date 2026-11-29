@@ -32,13 +32,13 @@ export default function make({ id = 'ec' } = {}) {
 	});
 	a.text(10, 14, 'Class first, then the check', 'f11 b');
 	a.chip(10, 50, 'AI answer', { role: 'src', level: 2, w: 96, h: 26 });
-	a.arrow(106, 63, 136, 63, 's-flt', { in: 3, draw: true });
+	a.arrow(106, 63, 136, 63, 'ln', { in: 3, draw: true });
 	a.chip(140, 50, 'its class', { role: 'flt', level: 3, w: 100, h: 26, fx: { in: 3 } });
-	a.arrow(190, 76, 190, 110, 's-mat', { in: 5, draw: true });
+	a.arrow(190, 76, 190, 110, 'ln', { in: 5, draw: true });
 	a.box(140, 112, 100, 46, { role: 'mat', title: 'its check', fx: { in: 5 } });
-	a.arrow(240, 135, 268, 135, 's-out', { in: 6, draw: true });
+	a.arrow(240, 135, 268, 135, 'ln', { in: 6, draw: true });
 	a.chip(270, 122, 'the data', { role: 'out', level: 2, w: 80, h: 26, fx: { in: 6 } });
-	a.arrow(140, 135, 110, 135, 's-grp', { in: 7, draw: true });
+	a.arrow(140, 135, 110, 135, 'ln', { in: 7, draw: true });
 	a.box(10, 112, 98, 46, { role: 'grp', title: 'in words', fx: { in: 7 } });
 	a.text(190, 206, 'a class, a check, a sentence', 'f11 b', { in: 8 }, 'm');
 	return a;

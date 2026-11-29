@@ -45,16 +45,16 @@ export default function make({ id = 'al' } = {}) {
 	});
 	a.text(10, 14, 'One question, five stages', 'f11 b');
 	a.chip(X, 30, 'scoped question', { role: 'ord', level: 2, w: W, h: 26 });
-	a.arrow(X + W / 2, 56, X + W / 2, TOP - 2, 's-src', { in: 2, draw: true });
+	a.arrow(X + W / 2, 56, X + W / 2, TOP - 2, 'ln', { in: 2, draw: true });
 	STAGES.forEach(([label, phase, role, leaves], i) => {
 		const y = TOP + i * STEP;
 		a.chip(X, y, label, { role, level: 2, w: W, h: 26, fx: { in: phase } });
 		a.text(X + W + 40, y + 17, leaves, 'f10', { in: phase });
-		if (i < STAGES.length - 1) a.arrow(X + W / 2, y + 26, X + W / 2, y + STEP - 2, `s-${STAGES[i + 1][2]}`, { in: STAGES[i + 1][1], draw: true });
+		if (i < STAGES.length - 1) a.arrow(X + W / 2, y + 26, X + W / 2, y + STEP - 2, 'ln', { in: STAGES[i + 1][1], draw: true });
 	});
 	const yLast = TOP + 4 * STEP + 13;
 	a.path(`M${X + W} ${yLast}L${X + W + 22} ${yLast}L${X + W + 22} 43`, 's-ord', { in: 7, draw: true });
-	a.arrow(X + W + 22, 43, X + W + 2, 43, 's-ord', { in: 7, draw: true });
+	a.arrow(X + W + 22, 43, X + W + 2, 43, 'ln', { in: 7, draw: true });
 	a.text(X + W + 40, 47, 'what you learn may change it', 'f10', { in: 7 });
 	return a;
 }

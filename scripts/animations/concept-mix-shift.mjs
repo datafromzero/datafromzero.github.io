@@ -58,7 +58,7 @@ export default function make({ id = 'mix' } = {}) {
 	a.path(`M${X0} ${Y(38)}H${X0 + W}`, 's-src', { in: 5 });
 	a.text(X0 + W, Y(62) - 6, 'overall rate', 'f10 b', { in: 2, hide: 5 }, 'e');
 	a.text(X0 + W, Y(38) - 6, 'overall rate', 'f10 b', { in: 5 }, 'e');
-	a.arrow(X0 + 170, Y(62) + 6, X0 + 170, Y(38) - 12, 's-flt', { in: 5, draw: true });
+	a.arrow(X0 + 170, Y(62) + 6, X0 + 170, Y(38) - 12, 'ln', { in: 5, draw: true });
 	a.text(X0 + W, AXIS + 32, 'share of people →', 'f10 mu', undefined, 'e');
 	a.text(190, 256, 'no group got worse; the mix moved', 'f10', { in: 7 }, 'm');
 	return a;

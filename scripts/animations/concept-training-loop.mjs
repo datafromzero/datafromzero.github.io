@@ -39,10 +39,10 @@ export default function make({ id = 'trl' } = {}) {
 	station(200, 56, 'flt', '2 loss', ['chances and what', 'happened: one number'], 3);
 	station(200, 160, 'win', '3 backward pass', ['a slope for every', 'learnable number'], 5);
 	station(20, 160, 'out', '4 update', ['each number moves', 'against its slope'], 7);
-	a.arrow(160, 88, 198, 88, 's-src', { in: 3, draw: true });
-	a.arrow(270, 120, 270, 158, 's-flt', { in: 5, draw: true });
-	a.arrow(198, 192, 162, 192, 's-win', { in: 7, draw: true });
-	a.arrow(90, 160, 90, 122, 's-out', { in: 8, draw: true });
+	a.arrow(160, 88, 198, 88, 'ln', { in: 3, draw: true });
+	a.arrow(270, 120, 270, 158, 'ln', { in: 5, draw: true });
+	a.arrow(198, 192, 162, 192, 'ln', { in: 7, draw: true });
+	a.arrow(90, 160, 90, 122, 'ln', { in: 8, draw: true });
 	a.text(100, 144, 'next batch', 'f10 b', { in: 8 });
 	return a;
 }

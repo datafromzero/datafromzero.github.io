@@ -37,15 +37,15 @@ export default function make({ id = 'gr' } = {}) {
 	// order rows and the arrows that add the lines up (phases 2 and 3)
 	a.chip(10, 150, 'O1 · m1 + m2 + m3', { role: 'out', level: 3, w: 200, fx: { in: 2 } });
 	a.chip(262, 150, 'O2 · m4', { role: 'out', level: 3, w: 64, fx: { in: 3 } });
-	[42, 110, 178].forEach((x) => a.arrow(x, 82, x, 148, 's-out', { in: 2, draw: true }));
-	a.arrow(294, 82, 294, 148, 's-out', { in: 3, draw: true });
+	[42, 110, 178].forEach((x) => a.arrow(x, 82, x, 148, 'ln', { in: 2, draw: true }));
+	a.arrow(294, 82, 294, 148, 'ln', { in: 3, draw: true });
 	a.text(180, 212, 'both levels add up to m1 + m2 + m3 + m4', 'f10 b', { in: 4, hide: 5 }, 'm');
 	// the attempt to go back (phases 5 and 6), then the rule (phase 7)
 	[10, 78, 146].forEach((x) => a.ghost(x, 220, 64, 24, { in: 5 }));
 	a.text(42, 236, '?', 'f11 b', { in: 5 }, 'm');
 	a.text(110, 236, '?', 'f11 b', { in: 5 }, 'm');
 	a.text(178, 236, '?', 'f11 b', { in: 5 }, 'm');
-	a.arrow(110, 176, 110, 218, 's-flt dsh', { in: 5, draw: true });
+	a.arrow(110, 176, 110, 218, 'ln dsh', { in: 5, draw: true });
 	a.text(250, 200, 'no way back', 'f10 b f-flt', { in: 5 }, 'm');
 	a.text(280, 242, 'finest grain you need', 'f10 b', { in: 7 }, 'm');
 	return a;

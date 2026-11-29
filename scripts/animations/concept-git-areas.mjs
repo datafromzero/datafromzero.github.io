@@ -46,9 +46,9 @@ export default function make({ id = 'gta' } = {}) {
 	a.chip(267, 78, 'commit 1', { role: 'out', level: 2, w: 76 });
 	a.chip(267, 110, 'commit 2', { role: 'out', level: 3, w: 76, fx: { in: 7 } });
 
-	a.arrow(100, 123, 135, 123, 's-grp', { in: 5, draw: true });
+	a.arrow(100, 123, 135, 123, 'ln', { in: 5, draw: true });
 	a.text(117, 220, 'git add', 'f10 b', { in: 5 }, 'm');
-	a.arrow(225, 123, 260, 123, 's-out', { in: 7, draw: true });
+	a.arrow(225, 123, 260, 123, 'ln', { in: 7, draw: true });
 	a.text(242, 220, 'git commit', 'f10 b', { in: 7 }, 'm');
 	return a;
 }

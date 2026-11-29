@@ -60,7 +60,7 @@ export default function make({ id = 'lo' } = {}) {
 	for (const [x, t] of [[X, 't1'], [X + 76, 't2']]) {
 		a.rect(x, 40, 64, 22, edge('src'), undefined, 6);
 		a.text(x + 32, 55, t, 'f11 b', undefined, 'm');
-		a.arrow(x + 32, 64, x + 32, 80, 's-src', { in: 1, draw: true });
+		a.arrow(x + 32, 64, x + 32, 80, 'ln', { in: 1, draw: true });
 	}
 	// the table: WHERE drops r2 and r5 (they slide out), the rows below close the gaps; GROUP BY shades what is left
 	const row = (i) => {
@@ -81,7 +81,7 @@ export default function make({ id = 'lo' } = {}) {
 	});
 
 	// after GROUP BY: one row per group; HAVING drops A, ORDER BY numbers the rest, LIMIT drops the second
-	a.arrow(150, 226, 150, 246, 's-grp', { in: 3, draw: true });
+	a.arrow(150, 226, 150, 246, 'ln', { in: 3, draw: true });
 	const grow = (k, n, y, fx) =>
 		a.g(fx, () => {
 			a.rect(X, y, 140, 18, tint('grp', SHADE[k]), undefined, 4);

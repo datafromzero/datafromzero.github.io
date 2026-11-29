@@ -35,20 +35,20 @@ export default function make({ id = 'rt' } = {}) {
 	});
 	a.text(10, 14, 'Call, wait, call again, give up', 'f11 b');
 	a.chip(X.try1, Y, 'try 1', { role: 'src', level: 3, w: 56 });
-	a.arrow(38, Y + 26, 38, Y + 46, 's-flt', { in: 2, draw: true });
+	a.arrow(38, Y + 26, 38, Y + 46, 'ln', { in: 2, draw: true });
 	a.chip(X.try1, Y + 48, 'error', { role: 'flt', level: 3, w: 56, fx: { in: 2 } });
 
 	a.chip(X.wait1, Y, 'wait', { role: 'ord', level: 2, w: 40, c: 'f10', fx: { in: 3 } });
 	a.chip(X.try2, Y, 'try 2', { role: 'src', level: 3, w: 56, fx: { in: 3 } });
-	a.arrow(150, Y + 26, 150, Y + 46, 's-flt', { in: 4, draw: true });
+	a.arrow(150, Y + 26, 150, Y + 46, 'ln', { in: 4, draw: true });
 	a.chip(X.try2, Y + 48, 'error', { role: 'flt', level: 3, w: 56, fx: { in: 4 } });
 
 	a.chip(X.wait2, Y, 'wait', { role: 'ord', level: 2, w: 40, c: 'f10', fx: { in: 5 } });
 	a.chip(X.tryN, Y, 'try N', { role: 'src', level: 3, w: 56, fx: { in: 5 } });
-	a.arrow(262, Y + 26, 262, Y + 46, 's-flt', { in: 6, draw: true });
+	a.arrow(262, Y + 26, 262, Y + 46, 'ln', { in: 6, draw: true });
 	a.chip(X.tryN, Y + 48, 'error', { role: 'flt', level: 3, w: 56, fx: { in: 6 } });
 
-	a.arrow(262, Y + 74, 262, 164, 's-out', { in: 7, draw: true });
+	a.arrow(262, Y + 74, 262, 164, 'ln', { in: 7, draw: true });
 	a.text(270, 154, 'raise', 'f10 b', { in: 8 });
 	a.box(90, 168, 260, 40, { role: 'out', title: 'the caller sees the last error', fx: { in: 7 } });
 	a.text(10, 224, 'at most N tries', 'f10 mu', { in: 8 });

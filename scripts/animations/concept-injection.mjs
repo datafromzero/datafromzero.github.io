@@ -35,7 +35,7 @@ export default function make({ id = 'ij' } = {}) {
 	a.text(10, 152, 'Parameter', 'f10 b', { in: 5 });
 	a.chip(10, 160, 'SELECT … WHERE name = $1', { role: 'src', level: 2, w: 176, h: 28, fx: { in: 5 } });
 	a.chip(210, 160, 'typed text', { role: 'out', level: 3, w: 100, h: 28, fx: { in: 5 } });
-	a.arrow(206, 174, 190, 174, 's-out', { in: 6, draw: true });
+	a.arrow(206, 174, 190, 174, 'ln', { in: 6, draw: true });
 	a.text(210, 206, 'value sent apart', 'f10 b', { in: 6 });
 	return a;
 }

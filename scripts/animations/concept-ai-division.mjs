@@ -39,7 +39,7 @@ export default function make({ id = 'aid' } = {}) {
 	a.text(10, 148, 'the assistant drafts', 'f10 b', { in: 3 });
 	[['the plan', 10], ['the query', 125], ['the summary', 240]].forEach(([label, x]) => {
 		a.chip(x, 156, label, { role: 'src', level: 2, w: 110, h: 26, fx: { in: 3 } });
-		a.arrow(x + 55, 182, x + 55, 198, 's-grp', { in: 5, draw: true });
+		a.arrow(x + 55, 182, x + 55, 198, 'ln', { in: 5, draw: true });
 		a.badge(x + 55 - 28, 200, 'checked', 'grp', { in: 5 });
 	});
 	a.path('M65 224L65 232L295 232L295 224', 's-ord', { in: 7, draw: true });

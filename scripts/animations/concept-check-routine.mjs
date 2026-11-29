@@ -41,10 +41,10 @@ export default function make({ id = 'cr' } = {}) {
 	a.text(10, 14, 'Five checks, then a decision', 'f11 b');
 	a.chip(10, 102, 'AI output', { role: 'src', level: 2, w: 84, h: 28 });
 	CHECKS.forEach(([label, phase, role, y]) => {
-		a.arrow(94, 116, 118, y + 12, `s-${role}`, { in: phase, draw: true });
+		a.arrow(94, 116, 118, y + 12, 'ln', { in: phase, draw: true });
 		a.chip(122, y, label, { role, level: 2, w: 118, h: 26, fx: { in: phase } });
 	});
-	a.arrow(240, 193, 258, 193, 's-out', { in: 7, draw: true });
+	a.arrow(240, 193, 258, 193, 'ln', { in: 7, draw: true });
 	a.chip(262, 150, 'accept', { role: 'out', level: 3, w: 88, h: 24, fx: { in: 7 } });
 	a.chip(262, 181, 'revise', { role: 'grp', level: 3, w: 88, h: 24, fx: { in: 7 } });
 	a.chip(262, 212, 'reject', { role: 'flt', level: 3, w: 88, h: 24, fx: { in: 7 } });
