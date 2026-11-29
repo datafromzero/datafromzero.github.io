@@ -104,11 +104,9 @@ def title_line(s, text, x, y=0, size=10.5):
 
 
 def arrow(s, x1, y1, x2, y2, color="currentColor", w=1.5, opacity=0.75, dash=None):
-    """A line with an open arrow head at (x2, y2)."""
+    """A line with the site arrow head (Svg.head) at (x2, y2)."""
     s.line(x1, y1, x2, y2, color=color, w=w, opacity=opacity, dash=dash)
-    a = math.atan2(y2 - y1, x2 - x1)
-    pts = [(x2 - 6 * math.cos(a + d), y2 - 6 * math.sin(a + d)) for d in (0.5, -0.5)]
-    s.poly([pts[0], (x2, y2), pts[1]], color, w=w, opacity=opacity)
+    s.head(x2, y2, math.atan2(y2 - y1, x2 - x1), opacity=opacity)
 
 
 def tinted(s, x, y, w, h, color, label=None, sub=None, strong=False, rx=4, dash=None, size=10, sub_size=9.5):
