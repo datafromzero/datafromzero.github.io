@@ -1,0 +1,607 @@
+---
+id: ml-engineer-fine-tuning-a-small-model
+title: Fine-tuning a small model with LoRA, for real
+short_title: Fine-tuning with LoRA
+description: Write the LoRA update by hand, see what the rank buys, fine-tune a small open model on a new task, score it with an interval, and merge the adapter.
+stage: ml-engineer
+order: 240
+level: advanced
+duration: 95
+objectives:
+  - Write the low-rank update of LoRA by hand on one layer of a real model, and check it against PEFT
+  - Explain why one of the two small matrices starts at zero, what the scale alpha / r does and what the rank limits
+  - Fine-tune a small open model with LoRA on a new task and score it before and after on orders it never saw
+  - Say how sure that score is, with an exact test, a paired bootstrap interval and a second training run
+prerequisites:
+  - ml-engineer-fine-tuning-or-not
+  - ml-engineer-deep-learning-training-practice
+  - ml-engineer-attention-and-transformers-from-scratch
+notebook: notebooks/ml-engineer/ml-engineer-fine-tuning-a-small-model.ipynb
+reviewed: 2026-11-23
+sources:
+  - title: 'Hu et al., LoRA: Low-Rank Adaptation of Large Language Models (arXiv, full text, section 4.1, accessed 2026-11-28)'
+    url: https://arxiv.org/pdf/2106.09685
+  - title: 'Hugging Face PEFT documentation: LoRA, conceptual guide (accessed 2026-11-28)'
+    url: https://huggingface.co/docs/peft/main/en/conceptual_guides/lora
+  - title: 'Model card: ibm-granite/granite-4.0-350m (accessed 2026-11-28)'
+    url: https://huggingface.co/ibm-granite/granite-4.0-350m
+  - title: 'Model card: ibm-granite/granite-4.0-1b (accessed 2026-11-28)'
+    url: https://huggingface.co/ibm-granite/granite-4.0-1b
+status: draft
+---
+
+TODO(owner): Environment: a Colab notebook (D60) on a CPU runtime, no key, no account. Model: `ibm-granite/granite-4.0-350m` at revision `bd8a1497065c0d6ba1ef19af6b0d2b14bacf71c2` (IBM, Apache 2.0, plain transformer, card opened 2026-11-28), as you decided on 2026-11-28 for the deep-dive lessons that train a model; the line `MODEL_ID` of the setup cell picks `granite-4.0-1b` instead and nothing else changes (the two share the chat template and the tokenizer file, compared as files, and the names of the attention layers, checked by an `assert`). Versions of the run: Linux, Python 3.13.18, PyTorch 2.15.0 (CPU build), transformers 5.24.1, peft 0.22.0, pandas 3.0.5, two threads, on a machine shared with other jobs. Two full runs of the 350M notebook printed the same text apart from seconds and peak memory (48 steps in 198 and 185 seconds, 3.84 and 3.62 seconds a step, 4,205 and 4,179 MB); the page quotes the second. The 1B model ran once through an earlier copy of the notebook (before the step timer and the memory print were added; the only other difference is the model lines and the layer size): 48 steps in 784 seconds in all (the five passes over `DEV` included), `MENU` 16 of 48, tuned 48 of 48, second adapter (seed 7) 43 of 48 and 5 orders apart. The timing script `time_steps.py` (6 steps of the same function on 48 orders, model already on disk) measured, for 350M and 1B: load 1.4 and 2.3 seconds, 3.82 and 15.37 seconds a step, 0.98 and 3.37 seconds a request, peak 4,125 and 12,356 MB; a first 1B attempt was killed by the kernel at 11.96 GB while other jobs ran, so the page says so. Source cells of the two timings: `train_adapter` in unit 3 (`step_seconds`, printed by the training cell) and `time_steps.py` in the scratchpad (6 steps of the same function). Not run: Colab, a GPU, a second set of library versions, Windows, macOS, any hosted API. Written for the lesson, not taken from data: the task (spoken orders into house codes; the menu and ids are cafe-sales' own), the six sentence frames and the plurals, the made-up changes of unit 2, the two adapters of Exercise 3, and the assumed prices of MLE8. The settings (rank 8, alpha 16, dropout 0.05, the four attention layers, learning rate 5e-4, 4 epochs, batches of 8) are those of lesson MLE11 and were not tuned for this task: the validation loss was still falling at epoch 4. The sign test prints 0.0 (rounded; exact about 7e-12). The paper and the PEFT page were read on 2026-11-28; the claim that PEFT starts `A` with Kaiming-uniform numbers is the PEFT page's. Stub changes: objectives reworded to what the units run (CPU, not a free GPU; the labeled data are the 96 orders written by a script; "cost and time" is tokens at assumed prices and measured seconds); `ml-engineer-attention-and-transformers-from-scratch` added to the prerequisites (it teaches the four attention layers); two model cards added to the sources. No figure (D63: the printed losses and counts say it). `reviewed` stays at the stub's date until you publish.
+
+## The question
+
+The cafe's tills take typed codes, and customers speak in sentences: *two lattes and a croissant, please.* A model could turn one into the other if it knew the house codes, the `product_id` of each item and a letter `x` before the quantity. Lesson [*Fine-tune, prompt or retrieve?*](/ml-engineer/fine-tuning-or-not/) (MLE11) trained a LoRA adapter on one task and said the deep dive goes further. *What does a LoRA update compute, what does its rank limit, and when you tune a model on a new task, how sure can you be that it beat the prompt?* Three of the orders the notebook writes (two to train on, one to score), with the codes they must become:
+
+| the customer says | the right codes |
+|---|---|
+| Hi, three blueberry muffins for here. | 11x3 |
+| Give me two blueberry muffins and two croissants. | 11x2 10x2 |
+| Give me three cappuccinos, three turkey sandwiches and three pumpkin spice lattes. | 4x3 15x3 16x3 |
+
+By the end you can write the update by hand and check it against the library, say what the rank buys, fine-tune the model on this task and score it against the prompt that lists the menu, and give the score with its uncertainty.
+
+<Aside type="note" title="You already know this">
+
+**Match.** In [*Fine-tune, prompt or retrieve?*](/ml-engineer/fine-tuning-or-not/) (MLE11) you trained a LoRA adapter with five lines for each batch and read its loss curve. This is the same loop.
+
+**Diverge.** There the adapter was a library object. Here you first write its update yourself on one layer, and the run ends with a comparison of the tuned model with its best rival and a statement of how far the number can be trusted.
+
+</Aside>
+
+## Warm-up
+
+Try each one from memory, then open the answer. Forgot? Follow the link back to that part of the lesson: looking back is part of the review.
+
+1. In lesson [*Fine-tune, prompt or retrieve?*](/ml-engineer/fine-tuning-or-not/#3-tune-it-with-lora) (MLE11), how many new numbers does a layer with `n_in` inputs and `n_out` outputs get when the rank is `r`?
+
+   <details>
+   <summary>answer</summary>
+
+   `r x (n_in + n_out)`: two small matrices, `r x n_in` and `n_out x r`.
+
+   </details>
+
+2. When early stopping watches the validation loss, what happens once it has not reached a new lowest for `patience` epochs (from [*Training deep models well: regularization and transfer learning*](/ml-engineer/deep-learning-training-practice/#2-early-stopping), MLE6)?
+
+   <details>
+   <summary>answer</summary>
+
+   Training stops, and the network gets back the numbers of the lowest point.
+
+   </details>
+
+## The big idea
+
+LoRA freezes a layer's weights and learns a small correction beside them, the product of two thin matrices that starts at zero, so the rank you give it is the most the correction can change.
+
+## Learn by doing
+
+About 95 minutes, 4 new ideas: the update by hand and why it starts at zero, what the rank buys, a real run on a new task, and how sure the score is. The setup cells loaded `granite-4.0-350m` (IBM, Apache 2.0, downloaded without an account; `MODEL_ID` in the setup cell names it) with the `chat` function of lesson [*Calling LLM APIs and getting structured output*](/ml-engineer/llm-apis-and-structured-output/) (MLE8), and made the task: 96 orders to train on (`TRAIN`), 16 to watch the loss (`DEV`) and 48 to score (`TEST`), written by a seeded script from the cafe-sales menu and six sentence frames, with no code twice. On the run shown (two CPU threads, no GPU, a machine shared with other jobs, not timed on Colab, the model already downloaded; it is about 0.7 GB the first time) the two untuned runs of unit 3 took 115 seconds, the training cell 189, the tuned run 42 and the optional cell of unit 4 229: about 10 minutes in all.
+
+<OpenInColab />
+
+### 1. The update is two small matrices
+
+**Idea.** A layer computes `W x`. Section 4.1 of the LoRA paper keeps `W` frozen and writes the change as the product of two matrices, `B` with `d` rows and `r` columns and `A` with `r` rows and `k` columns, with the rank `r` much smaller than `d` and `k`: the layer's output becomes `W x + B A x`. The paper starts `A` at random and `B` at zero, so the update is zero at the start, and it scales the update by `alpha / r`. The PEFT page says PEFT starts `A` with a Kaiming-uniform draw and `B` with zeros, "resulting in an identity transform".
+
+$$
+y = W x + \frac{\alpha}{r}\, B A x
+$$
+
+Why does `B` start at zero? That is the convention of the LoRA paper and of PEFT. Starting `A` at zero instead would also give a zero update, and the formulas below do not show why `B` is the one that is zero; they show what the choice does to the first step. Call the loss `L` and write `s` for `alpha / r`. The chain rule gives the slope of the loss for each small matrix:
+
+$$
+\frac{\partial L}{\partial B} = s\,\frac{\partial L}{\partial y}\,(A x)^{\top}, \qquad \frac{\partial L}{\partial A} = s\, B^{\top}\,\frac{\partial L}{\partial y}\,x^{\top}
+$$
+
+The second has `B` in it: while `B` is zero, `A` gets no slope at all, and only `B` moves in the first step. (With `A` at zero and `B` random, the two would swap roles.)
+
+**Try it:** write the layer as a class around the query projection of the first layer of the model, with `r` = 8 and `alpha` = 16. Print the numbers of the layer, the numbers it trains and their share, whether its output equals the frozen layer's before any training, and the largest slope of `A` and whether `B` has a slope.
+
+```python
+class LoRALinear(nn.Module):
+    """A frozen linear layer plus a low-rank update: y = W x + (alpha / r) * B (A x)."""
+
+    def __init__(self, base, r, alpha):
+        super().__init__()
+        self.base, self.scale = base, alpha / r
+        for p in base.parameters():
+            p.requires_grad_(False)                                          # W stays as it is
+        self.A = nn.Parameter(torch.empty(r, base.in_features))
+        nn.init.kaiming_uniform_(self.A, a=math.sqrt(5))                     # A starts random (the way PEFT starts it)
+        self.B = nn.Parameter(torch.zeros(base.out_features, r))             # B starts at zero
+
+    def forward(self, x):
+        return self.base(x) + self.scale * ((x @ self.A.T) @ self.B.T)
+
+    def delta(self):
+        """The update matrix: (alpha / r) B A."""
+        return self.scale * self.B @ self.A
+
+
+q_proj = llm.model.layers[0].self_attn.q_proj
+torch.manual_seed(SEED)
+lora = LoRALinear(q_proj, r=8, alpha=16)
+trainable = sum(p.numel() for p in lora.parameters() if p.requires_grad)
+print(tuple(q_proj.weight.shape), q_proj.weight.numel(), trainable, round(100 * trainable / q_proj.weight.numel(), 2))
+x = torch.randn(4, q_proj.in_features)
+print(torch.equal(lora(x), q_proj(x)))
+lora(x).pow(2).mean().backward()
+print(lora.A.grad.abs().max().item(), bool(lora.B.grad.abs().max() > 0))
+```
+
+**Predict:** How many numbers does the layer train, and what share is that? Does the output differ from the frozen layer's at the start? Which of `A` and `B` gets a slope that is not zero?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+(1024, 1024) 1048576 16384 1.56
+True
+0.0 True
+```
+
+</details>
+
+*Why:* The first line is the shape of the layer, 1,024 by 1,024, its numbers, 1,048,576, the numbers the adapter trains, 8 x (1,024 + 1,024) = 16,384, and their share, 1.56 percent. The second line is `True`: the output equals the frozen layer's, because `B` is zero and so is the update. The third line is the largest slope of `A`, exactly 0.0, and `True` for the slope of `B`: by the formulas above, `B` has a slope because `A x` is not zero, and `A` has none because `B` is. So the first step moves only `B`; once `B` is not zero, `A` gets a slope too.
+
+**Idea.** The update `(alpha / r) B A` is a matrix as large as `W` but built from `r` directions: a product of a matrix with `r` columns and one with `r` rows has rank at most `r`. After training, the update can be added into the weights, `W + (alpha / r) B A`, and the PEFT page says LoRA "does not add any inference latency because adapter weights can be merged with the base model".
+
+**Try it:** give `B` small random numbers, as if trained, and count the singular values of the update that are not close to zero (the rank of the matrix). Then build a plain layer with the merged weights and compare its output with the adapter layer's.
+
+```python
+with torch.no_grad():
+    lora.B.copy_(torch.randn_like(lora.B) * 0.01)                            # as if trained
+    update = lora.delta()
+    sing = torch.linalg.svdvals(update)
+    print(tuple(update.shape), int((sing > 1e-4 * sing[0]).sum()))
+    merged = nn.Linear(q_proj.in_features, q_proj.out_features, bias=False)
+    merged.weight.copy_(q_proj.weight + update)                              # W + (alpha / r) B A
+    print(torch.allclose(merged(x), lora(x), atol=1e-4))
+```
+
+**Predict:** What is the rank of the update, and does the merged layer give the same output?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+(1024, 1024) 8
+True
+```
+
+</details>
+
+*Why:* The first line is the shape of the update, 1,024 by 1,024 like the weights, and its rank, 8: only 8 of its 1,024 singular values are far from zero, because it is a product through 8 dimensions. The second line says the merged layer, with the weights `W + (alpha / r) B A`, gives the same output as the frozen layer plus the update, within 1e-4 (the two compute in a different order, so not to the last bit).
+
+### 2. What the rank buys
+
+**Idea.** The paper's hypothesis is that the weight change during adaptation has a low "intrinsic rank", so a small `r` is enough. A hypothesis is not a guarantee: if the change you need has a higher rank than `r`, the update can only approximate it. To see the effect with a change whose rank we know, make a small frozen layer (32 by 32) and a made-up update of known rank, with the same size whatever the rank. Train LoRA layers of different ranks to reproduce the changed layer, with `alpha` fixed at 16.
+
+**Try it:** for a made-up change of rank 3 and of rank 12, train a LoRA layer of rank 1, 2, 3, 4, 8 and 16 for 400 steps and print the error left as a share of the error before training.
+
+```python
+D = 32
+
+
+def fit(true_rank, r, alpha=16, steps=400):
+    """Train a LoRA layer of rank r to copy a layer changed by a made-up update of rank true_rank; the error left as a share of the start."""
+    g = torch.Generator().manual_seed(SEED + true_rank)                      # the same layer, update and inputs for every r
+    W0 = torch.randn(D, D, generator=g) / math.sqrt(D)
+    update = torch.randn(D, true_rank, generator=g) @ torch.randn(true_rank, D, generator=g)
+    update = update * math.sqrt(D) / update.norm()                           # the same size whatever the rank
+    X = torch.randn(1024, D, generator=g)
+    target = X @ (W0 + update).T
+    base = nn.Linear(D, D, bias=False)
+    base.weight.data = W0.clone()
+    torch.manual_seed(SEED)
+    layer = LoRALinear(base, r, alpha)
+    optimizer = torch.optim.Adam([layer.A, layer.B], lr=1e-2)
+    start = ((layer(X) - target) ** 2).mean().item()
+    for _ in range(steps):
+        loss = ((layer(X) - target) ** 2).mean()
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+    return loss.item() / start
+
+
+RANKS = [1, 2, 3, 4, 8, 16]
+for true_rank in [3, 12]:
+    print(true_rank, [round(fit(true_rank, r), 3) for r in RANKS])
+```
+
+**Predict:** At which rank does the error vanish for each change?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+3 [0.492, 0.202, 0.0, 0.0, 0.0, 0.0]
+12 [0.793, 0.605, 0.441, 0.327, 0.063, 0.0]
+```
+
+</details>
+
+*Why:* Each line is a made-up change, its true rank first, then the share of the error left for ranks 1, 2, 3, 4, 8 and 16. For the rank-3 change the share is 0.492 at rank 1 and 0.202 at rank 2, and 0 from rank 3 on: the update has exactly the rank it needs. For the rank-12 change it falls more slowly, 0.793, 0.605, 0.441, 0.327, then 0.063 at rank 8, and it vanishes only at rank 16. A rank below the change's leaves part of it undone, and a rank above it adds nothing. The made-up changes, the layer and the inputs are the same for every rank, and `alpha` is 16 for all of them, so the only difference is the rank.
+
+### 3. A real run on a new task
+
+**Idea.** Three ways to give the model the house codes: say how the codes are written (`FORMAT`), say it and list the menu with its ids (`MENU`, about twice the length), or train the ids into the model with LoRA and send only `SHORT`, one sentence. The model is `granite-4.0-350m`, IBM's small plain transformer, 28 layers of attention. A reply counts only when it equals the right codes exactly. The model has never seen these ids, so the first approach can only guess. The costs per request are tokens, at the assumed prices of lesson MLE8 ($1.00 per million prompt tokens and $5.00 per million completion tokens), so that the tuned model's shorter prompt shows as money.
+
+**Try it:** ask the 48 `TEST` orders with the `FORMAT` message and with the `MENU` message, print the exact matches, mean tokens, dollars for 1,000 requests and median seconds of each, the first reply of the `MENU` run beside the right codes, and the first three replies without the menu.
+
+```python
+runs = {"format": [ask(FORMAT, sentence) for sentence, _ in TEST], "menu": [ask(MENU, sentence) for sentence, _ in TEST]}
+for name in runs:
+    print(name, report(runs[name], TEST))
+print(runs["menu"][0]["text"].strip(), "|", TEST[0][1])
+print([r["text"].strip() for r in runs["format"][:3]])
+```
+
+**Predict:** How many of the 48 orders will each get exactly right, and how many prompt tokens will a request cost?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+format {'exact': 0, 'prompt': 74, 'completion': 11, 'cost': 0.13, 'seconds': 1.0}
+menu {'exact': 0, 'prompt': 158, 'completion': 8, 'cost': 0.199, 'seconds': 1.1}
+2 Blueberry Muffin
+2 Croissant | 11x2 10x2
+['2x2 2x2', '2x3 2x2', '2T2C']
+```
+
+</details>
+
+*Why:* Each line gives the exact matches of the 48 orders, the mean prompt and completion tokens of a request, the dollars for 1,000 requests and the median seconds. Without the menu no reply is right (0 of 48): the third line shows the first three replies, guesses such as `2x2 2x2`, and the model could not know the ids. With the menu in the prompt the model is still right for none of the 48 (0 of 48), and the last line shows why for the first order: it copies the names, `2 Blueberry Muffin` and `2 Croissant`, instead of writing the ids `11x2 10x2`. So on this model the best untuned approach scores 0, and a request carries 158 prompt tokens. A larger model may do better with the menu; the box after the units says what we measured with one.
+
+**Idea.** The training is the loop of lesson MLE11: for each batch of 8 orders the five lines of a training step, the loss counted on the reply only, a validation loss on `DEV` after each epoch, and the adapter of the epoch with the lowest validation loss kept. The notebook holds it as the function `train_adapter(seed)`; the learning rate 5e-4 and the 4 epochs are the settings of lesson MLE11, not tuned for this task, and nothing was chosen with `TEST`.
+
+```python
+ids, mask, labels = batch([TRAIN[i] for i in order[first:first + batch_size]])
+loss = llm(input_ids=ids, attention_mask=mask, labels=labels).loss
+loss.backward()
+optimizer.step()
+optimizer.zero_grad()
+```
+
+**Try it:** train the adapter (rank 8, `alpha` 16, the four attention layers `q_proj`, `k_proj`, `v_proj` and `o_proj` of all 28 layers) and print the numbers it trains out of the numbers in the model, the number of steps and the seconds, the loss of every step, and the validation loss after each epoch.
+
+```python
+run24 = train_adapter(SEED)
+trainable = sum(p.numel() for p in llm.parameters() if p.requires_grad)
+total = sum(p.numel() for p in llm.parameters())
+print(trainable, total, round(100 * trainable / total, 2))
+print(len(run24["steps"]), "steps", run24["seconds"], "seconds in all,", run24["step_seconds"], "seconds a step, peak memory", round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024), "MB")
+print(run24["steps"])
+for row in run24["history"]:
+    print(row)
+print("keep the adapter of epoch", run24["best"])
+```
+
+**Predict:** How many numbers does the adapter train, and will the validation loss keep falling through the 4 epochs?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+1490944 353870848 0.42
+48 steps 185 seconds in all, 3.62 seconds a step, peak memory 4179 MB
+[3.283, 2.371, 2.005, 1.824, 1.427, 1.14, 1.015, 0.994, 0.824, 0.789, 0.848, 0.741, 0.707, 0.699, 0.735, 0.754, 0.756, 0.644, 0.655, 0.662, 0.765, 0.615, 0.648, 0.629, 0.638, 0.638, 0.521, 0.53, 0.526, 0.531, 0.486, 0.369, 0.394, 0.513, 0.393, 0.339, 0.276, 0.236, 0.201, 0.145, 0.133, 0.269, 0.111, 0.165, 0.113, 0.096, 0.08, 0.086]
+{'epoch': 0, 'validation': 3.192}
+{'epoch': 1, 'train': 1.438, 'validation': 0.741}
+{'epoch': 2, 'train': 0.689, 'validation': 0.633}
+{'epoch': 3, 'train': 0.49, 'validation': 0.36}
+{'epoch': 4, 'train': 0.159, 'validation': 0.241}
+keep the adapter of epoch 4
+```
+
+</details>
+
+*Why:* The first line is the numbers the adapter trains, 1,490,944, out of 353,870,848 in the model with the adapter counted, 0.42 percent. That is 53,248 for each of the 28 layers: the key and value layers have fewer outputs than the query and output layers, so they take fewer numbers. The second line is 48 steps in 185 seconds in all, which includes five passes over `DEV`, and 3.62 seconds a step on this machine, with a process peak of 4,179 MB (the seconds and the peak move a little from run to run: the first run printed 198, 3.84 and 4,205). The step losses fall from 3.283 to 0.086, with noise from batch to batch. The validation loss falls after every epoch, 3.192 before training, then 0.741, 0.633, 0.360 and 0.241, so epoch 4 is kept; the training loss is 0.159 in epoch 4, below the validation loss, and the validation loss is still falling: more epochs might lower it further, and this lesson did not try. In lesson MLE11 the validation loss of the larger model rose in the last epoch.
+
+**Try it:** ask the 48 `TEST` orders with the tuned model and the `SHORT` message only, print the numbers of the three approaches and every order the tuned model got wrong, with the right codes and its reply.
+
+```python
+runs["tuned"] = [ask(SHORT, sentence) for sentence, _ in TEST]
+for name in runs:
+    print(name, report(runs[name], TEST))
+for (sentence, codes), r in zip(TEST, runs["tuned"]):
+    if r["text"].strip() != codes:
+        print(sentence, "|", codes, "|", r["text"].strip())
+```
+
+**Predict:** How many exact matches will the tuned model get, compared with the two runs of the untuned model, and how many tokens will a request cost?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+format {'exact': 0, 'prompt': 74, 'completion': 11, 'cost': 0.13, 'seconds': 1.0}
+menu {'exact': 0, 'prompt': 158, 'completion': 8, 'cost': 0.199, 'seconds': 1.1}
+tuned {'exact': 38, 'prompt': 34, 'completion': 8, 'cost': 0.072, 'seconds': 0.9}
+Can I get three iced lemon teas and two espressos? | 9x3 1x2 | 9x3 2x2
+Can I get three lattes? | 3x3 | 1x3
+Two green teas to go, thanks. | 7x2 | 1x2
+Give me three lattes and three chai lattes. | 3x3 8x3 | 1x3 8x3
+Hi, an americano, a chai latte and two espressos for here. | 2x1 8x1 1x2 | 2x1 8x1 2x2
+Can I get a cold brew, three americanos and two lattes? | 6x1 2x3 3x2 | 6x3 2x2
+Three chai lattes, two green teas and two cappuccinos, please. | 8x3 7x2 4x2 | 8x3 2x2 4x2
+Can I get a chai latte and two croissants? | 8x1 10x2 | 6x1 10x2
+I'd like three chai lattes and two avocado toasts. | 8x3 14x2 | 6x3 14x2
+Can I get three espressos and three cold brews? | 1x3 6x3 | 2x3 6x3
+```
+
+</details>
+
+*Why:* The tuned model gets 38 of the 48 orders exactly right, against 0 for both untuned runs, and its request is 34 prompt tokens against 158 for `MENU` ($0.072 for 1,000 requests against $0.199). The lines below are the 10 orders it got wrong, with the right codes and its reply. Nine have one wrong id in an otherwise right reply (`2` for `1`, `1` for `3`, `6` for `8`, `2` for `7`), and the tenth, `6x3 2x2` for `6x1 2x3 3x2`, loses an item and changes two quantities. Nothing was chosen with these orders. This is one run with one seed: unit 4 asks how much it can move.
+
+### 4. Merge it, and say how sure you are
+
+**Idea.** PEFT can merge one wrapped layer into its weights (`merge`) and take it out again (`unmerge`); the notebook then copies the saved weights back, so that the layer is exactly as it was. The check is that the merged weights equal the formula of unit 1 built from the adapter's own two matrices.
+
+**Try it:** merge the first layer's query projection and compare it with `W + (alpha / r) B A` built by hand, undo the merge, and print the scale, whether the merged weights match, whether the layer is back as it was, and the shapes of the two matrices.
+
+```python
+first = llm.base_model.model.model.layers[0].self_attn.q_proj             # the first layer's query projection, wrapped by the adapter
+with torch.no_grad():
+    before = first.base_layer.weight.detach().clone()
+    by_hand = before + first.scaling["default"] * first.lora_B["default"].weight @ first.lora_A["default"].weight
+    first.merge()
+    print(first.scaling["default"], torch.allclose(first.base_layer.weight, by_hand, atol=1e-6))
+    first.unmerge()
+    first.base_layer.weight.copy_(before)                                    # undo the rounding of merge and unmerge: the layer is exactly as it was
+print(torch.equal(first.base_layer.weight, before), tuple(first.lora_A["default"].weight.shape), tuple(first.lora_B["default"].weight.shape))
+```
+
+**Predict:** Is the merged weight matrix the same as the formula's, and what are the shapes of `A` and `B`?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+2.0 True
+True (8, 1024) (1024, 8)
+```
+
+</details>
+
+*Why:* The scale is 2.0, `alpha / r` = 16 / 8, and the merged weights equal the formula's within 1e-6 (`True`); after `unmerge` and the copy of the saved weights the layer is exactly as it was (`True`). The adapter's two matrices have the shapes `A` of 8 by 1,024 and `B` of 1,024 by 8. Merging all the layers this way gives a model of the original size and speed with the new behavior in its numbers; the adapter file is only the 1,490,944 numbers that were trained.
+
+**Idea.** A score on 48 orders is one sample. Two things can differ by chance. If the tuned model and its best rival were equally good, each order where exactly one of them is right would fall to either side like a fair coin, and the exact sign test adds up the chances of a split at least as uneven as the one seen. The paired bootstrap resamples the 48 orders (the same orders for both) 2,000 times and reads the middle 95 percent of the gain. A share of orders right has a standard error of its own, the square root of `share x (1 - share) / n`. A third source is the training run: its random start and the order of the orders.
+
+**Try it:** put the tuned run beside the `MENU` run, order by order: print the exact matches of both, the orders where only the tuned model is right and where only the `MENU` run is, the sign test, the gain with its interval, and the share of the tuned run with its standard error.
+
+```python
+right = {name: [r["text"].strip() == codes for r, (_, codes) in zip(rows, TEST)] for name, rows in runs.items()}
+tuned_only = sum(t and not m for t, m in zip(right["tuned"], right["menu"]))
+menu_only = sum(m and not t for t, m in zip(right["tuned"], right["menu"]))
+n, k = tuned_only + menu_only, min(tuned_only, menu_only)
+p_value = min(1.0, 2 * sum(math.comb(n, i) for i in range(k + 1)) / 2 ** n) if n else 1.0
+print(sum(right["tuned"]), sum(right["menu"]), tuned_only, menu_only, round(p_value, 3))
+
+
+def bootstrap_gain(a, b, resamples=2000, seed=SEED):
+    """The 95 percent percentile interval of the gain a - b, in shares of orders, resampling the orders (the same orders for both)."""
+    rng = random.Random(seed)
+    gains = sorted(sum(a[i] - b[i] for i in picks) / len(a) for picks in ([rng.randrange(len(a)) for _ in a] for _ in range(resamples)))
+    return round(gains[int(0.025 * resamples)], 3), round(gains[int(0.975 * resamples) - 1], 3)
+
+
+print(round((sum(right["tuned"]) - sum(right["menu"])) / len(TEST), 3), bootstrap_gain(right["tuned"], right["menu"]))
+share = sum(right["tuned"]) / len(TEST)
+print(round(share, 3), round(math.sqrt(share * (1 - share) / len(TEST)), 3))
+```
+
+**Predict:** On how many orders do the two differ, and does the interval of the gain include 0?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+38 0 38 0 0.0
+0.792 (0.667, 0.896)
+0.792 0.059
+```
+
+</details>
+
+*Why:* The first line gives the exact matches of the tuned run (38) and the `MENU` run (0), the orders where only the tuned model is right (38) and where only the `MENU` run is (0), and the sign test: 0.0 here is a rounded p, the exact p is 2 x 0.5 to the power 38, below one in a billion. Against a rival that is right for none, no test is needed. The second line is the gain, 0.792 of the orders, with a paired 95 percent interval of 0.667 to 0.896: the middle 95 percent of 2,000 resamples of the 48 orders. The third line is the share right, 0.792, with a standard error of 0.059 from the formula. A different 48 orders from the same kind of sentences would move the score by a few orders either way.
+
+**Try it:** *optional, about 12 minutes.* Train a second adapter with seed 7, and score it on the same `TEST` orders.
+
+```python
+first_adapter = right["tuned"]
+run7 = train_adapter(7)
+second = [ask(SHORT, sentence)["text"].strip() == codes for sentence, codes in TEST]
+print(run7["best"], run7["history"][-1], sum(first_adapter), sum(second), sum(a != b for a, b in zip(first_adapter, second)))
+```
+
+**Predict:** Will the second adapter get the same number of exact matches, and on how many orders will the two adapters differ?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+4 {'epoch': 4, 'train': 0.06, 'validation': 0.07} 38 43 11
+```
+
+</details>
+
+*Why:* The second adapter, trained with seed 7, keeps epoch 4 again, with a validation loss of 0.07, and gets 43 of the 48 orders right, against 38 for the first adapter. The two adapters differ on 11 orders: the same data, settings and model, and another random start and order of the orders, move the score by 5 orders, 0.104 of the 48, which is about twice the standard error of unit 4, 0.059. The interval of the gain in unit 4, 0.667 to 0.896, is about 0.23 wide, and the second adapter's score, 0.896, is its upper end: an interval drawn around one adapter does not cover the spread between adapters. A score quoted from one run is one draw; a lesson or a report quotes the runs it has, and says how many.
+
+<Aside type="tip" title="Remember">
+
+- LoRA adds `(alpha / r) B A` beside a frozen layer; `B` starts at zero, so the model is unchanged at the start, and `A` gets its first slope only after `B` has moved.
+- The update has rank at most `r`: it can match a change of that rank or less, and only approximate a bigger one.
+- Judge a tuned model on orders it never trained on, against the best untuned approach, and put the tokens of a request beside the score.
+- Merging adds the update into the weights; the merged weights equal `W + (alpha / r) B A`.
+- A score on a few dozen orders comes with an interval, and a second training run shows how much the run itself moves it.
+
+**Common trap:** a tuned model that scores higher has beaten the prompt. Count the orders on which the two differ, and look at the interval of the gain.
+
+</Aside>
+
+<Aside type="note" title="Want to try the bigger model?">
+
+Optional. The setup cell of the notebook holds one line, `MODEL_ID`. Comment out the `granite-4.0-350m` line and remove the `#` from the `granite-4.0-1b` line, and the whole notebook runs on IBM's larger model, the one of lessons MLE8 to MLE11. Nothing else changes: the two models share the chat template, the tokenizer file and the names of the attention layers. The larger model has 1,631,750,144 numbers against 352,379,904, 4.6 times as many.
+
+We ran the notebook once on it, before the step timer was added, on the same CPU machine, which was shared with other jobs. The 48 training steps took 784 seconds in all against 185 for the 350M model, and a request took 3.2 to 4.5 seconds against 0.9 to 1.1. A separate timing of 6 training steps with the same function measured 15.37 seconds a step on the 1B model against 3.82 on the 350M model, and the two processes peaked at 12,356 MB and 4,125 MB; a first attempt at the 1B timing was stopped by the system for lack of memory while other jobs were running. Its answers were better before tuning: the prompt with the menu got 16 of the 48 orders exactly right against 0. After tuning the scores overlap across seeds, 48 and 43 for the two 1B adapters against 38 and 43 for the two 350M adapters, so two adapters of each size do not settle which model tunes better. A smaller model has fewer numbers, so every token takes less arithmetic and less memory: that is why the 350M model is the default. What it gives up is some of the accuracy shown here. A free GPU runtime on Colab may be faster; we did not measure it, and this lesson says nothing about the size of the models behind products.
+
+</Aside>
+
+## Finish it
+
+<Exercise id="ml-engineer-fine-tuning-a-small-model-1">
+
+**Which matrix moves first?** Use the layer `lora` of unit 1 with `B` at zero and the optimizer below, and run two steps of the same small loss. For each step note whether `A` changed. Put in `answer_1` the list of two booleans, step 1 first. Expected: `answer_1` is a list of two booleans.
+
+```python
+torch.manual_seed(SEED)
+fresh = LoRALinear(q_proj, r=8, alpha=16)                                  # B is zero again
+optimizer = torch.optim.Adam([fresh.A, fresh.B], lr=1e-3)
+moved = []
+for step in range(2):
+    a_before = fresh.A.detach().clone()
+    fresh(x).pow(2).mean().backward()
+    optimizer.step()
+    optimizer.zero_grad()
+    # replace this comment: append to moved whether A changed in this step
+answer_1 = None  # replace None with moved
+```
+
+<details>
+<summary>Hint</summary>
+
+`torch.equal(a, b)` is True when two tensors hold the same numbers; `A` changed when it is not equal to `a_before`.
+
+</details>
+
+<details>
+<summary>Half-solution</summary>
+
+```python
+moved.append(not torch.equal(fresh.A, a_before))
+answer_1 = moved
+```
+
+</details>
+
+<Solution>
+
+```python
+torch.manual_seed(SEED)
+fresh = LoRALinear(q_proj, r=8, alpha=16)
+optimizer = torch.optim.Adam([fresh.A, fresh.B], lr=1e-3)
+moved = []
+for step in range(2):
+    a_before = fresh.A.detach().clone()
+    fresh(x).pow(2).mean().backward()
+    optimizer.step()
+    optimizer.zero_grad()
+    moved.append(not torch.equal(fresh.A, a_before))
+answer_1 = moved
+```
+
+The answer is `[False, True]`. In the first step `B` is zero, so the slope of `A` is zero and Adam leaves `A` exactly as it was: only `B` moves. In the second step `B` is not zero any more, so `A` gets a slope and moves too. The first step of a LoRA run moves one of the two small matrices only.
+
+</Solution>
+
+</Exercise>
+
+## On your own
+
+<Exercise id="ml-engineer-fine-tuning-a-small-model-2">
+
+**A rank budget.** Before you start, say in one sentence what you expect: the error should vanish at the rank of the change. A made-up update has rank 5. Write the cell yourself, in the empty cell of the notebook: with `fit(5, r)` from unit 2, find the smallest rank `r` of `[1, 2, 3, 4, 5, 6, 8]` that leaves an error below 0.01 of the start, and put it in `answer_2`. Expected: `answer_2` is one whole number from the list.
+
+<details>
+<summary>Hint</summary>
+
+Loop over the ranks in order and stop at the first one where `fit(5, r) < 0.01`.
+
+</details>
+
+<details>
+<summary>Half-solution</summary>
+
+```python
+answer_2 = next(r for r in [1, 2, 3, 4, 5, 6, 8] if ...)
+```
+
+</details>
+
+<Solution>
+
+```python
+answer_2 = next(r for r in [1, 2, 3, 4, 5, 6, 8] if fit(5, r) < 0.01)
+```
+
+The answer is 5, the rank of the made-up change. At rank 4 about 0.07 of the error is left, above 0.01, and at rank 5 almost none: the error does not vanish before the rank of the change, as for the rank-3 change of unit 2. In a real run the rank of the change you need is not known, so you try ranks and read a validation score, and a rank above the need costs trainable numbers and buys nothing.
+
+</Solution>
+
+</Exercise>
+
+## Check yourself
+
+1. Without looking back: which two things does a LoRA run need to be read before you trust its score, besides the score itself?
+
+   <details>
+   <summary>answer</summary>
+
+   The orders it is scored on must be ones it never trained on and never chose settings with, and the score needs an uncertainty: the orders on which it and its best rival differ, an interval of the gain, and ideally a second training run.
+
+   </details>
+
+<Exercise id="ml-engineer-fine-tuning-a-small-model-3">
+
+**Spot the flaw.** A colleague has two adapters of the same shape from two training runs and wants one that averages them. They average the two `A` matrices and the two `B` matrices and multiply, as the given cell shows, and say the result is the average of the two updates. Compare `colleague` with `true_average` and put in `answer_3` the largest absolute difference between their entries, rounded to 3 decimals. Expected: `answer_3` is a number.
+
+```python
+g = torch.Generator().manual_seed(SEED)
+A1, A2 = torch.randn(2, 5, generator=g), torch.randn(2, 5, generator=g)       # two adapters for a layer of 6 outputs and 5 inputs, rank 2
+B1, B2 = torch.randn(6, 2, generator=g), torch.randn(6, 2, generator=g)
+true_average = (B1 @ A1 + B2 @ A2) / 2                                        # the average of the two updates
+colleague = ((B1 + B2) / 2) @ ((A1 + A2) / 2)                                 # the colleague: average the A's and the B's, then multiply
+
+answer_3 = None  # replace None with the largest absolute difference, rounded to 3 decimals
+```
+
+<details>
+<summary>Hint</summary>
+
+`(colleague - true_average).abs().max()` is a one-number tensor; `round(float(...), 3)` rounds it.
+
+</details>
+
+<details>
+<summary>Half-solution</summary>
+
+```python
+answer_3 = round(float((colleague - true_average).abs().max()), 3)
+```
+
+</details>
+
+<Solution>
+
+```python
+answer_3 = round(float((colleague - true_average).abs().max()), 3)
+```
+
+The answer is 1.495. The average of the two updates is `(B1 A1 + B2 A2) / 2`. The colleague's matrix, `((B1 + B2) / 2) ((A1 + A2) / 2)`, also contains the cross terms `B1 A2` and `B2 A1`, and an entry of it is off by as much as 1.495. An update is a product of the two small matrices, so averaging the factors is not averaging the updates. To combine two adapters, average the updates `B A`, which are matrices as large as the weights, or merge each into the weights.
+
+</Solution>
+
+</Exercise>
+
+**Can you do it?** *I can write the LoRA update on a layer and check it against the library, say what the rank limits, tune a small model on a new task, and report its score against the best untuned approach with an interval.*
+Test: Exercise ml-engineer-fine-tuning-a-small-model-2, done from the notebook without opening the hints.
+
+The pattern to remember: **freeze the layer, learn `B A` beside it from a zero start, give it only the rank the change needs, and report the score with the orders where it differs and an interval.**

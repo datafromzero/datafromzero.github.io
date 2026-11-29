@@ -5,24 +5,24 @@ Lookup: `node scripts/kb.mjs query <terms>` | `path <a> <b>` | `explain <id>`. I
 
 ## Summary
 
-- 1798 nodes, 2414 edges, 216 communities (700 isolated nodes).
-- Nodes: agent 8, build plan 9, component 46, config 10, content 312, content-type 5, decision 69, dependency 26, design-section 15, doc 43, i18n 6, layout 1, module 34, npm-script 31, page 7, research-section 500, rule 11, script 209, skill 1, spec-section 25, starlight-component 6, style 9, symbol 401, template 2, token 12.
-- Edges: defines 401, imports 56, mentions 1223, overrides 6, references 33, runs 18, specified-by 4, uses 629, uses-token 39, validated-by 5.
+- 1799 nodes, 2433 edges, 216 communities (696 isolated nodes).
+- Nodes: agent 8, build plan 9, component 46, config 10, content 313, content-type 5, decision 69, dependency 26, design-section 15, doc 43, i18n 6, layout 1, module 34, npm-script 31, page 7, research-section 500, rule 11, script 209, skill 1, spec-section 25, starlight-component 6, style 9, symbol 401, template 2, token 12.
+- Edges: defines 401, imports 56, mentions 1224, overrides 6, references 33, runs 18, specified-by 4, uses 647, uses-token 39, validated-by 5.
 
 ## God nodes (highest degree)
 
 | # | Node | Type | Degree | Location |
 |---|---|---|---|---|
-| 1 | `src/components/content/Solution.astro` | component | 211 | src/components/content/Solution.astro:1 |
-| 2 | `src/components/content/Exercise.astro` | component | 210 | src/components/content/Exercise.astro:1 |
+| 1 | `src/components/content/Solution.astro` | component | 216 | src/components/content/Solution.astro:1 |
+| 2 | `src/components/content/Exercise.astro` | component | 215 | src/components/content/Exercise.astro:1 |
 | 3 | `D41` Lesson step-by-step figures | decision | 111 | SPEC.md:68 |
-| 4 | `src/components/content/OpenInColab.astro` | component | 82 | src/components/content/OpenInColab.astro:1 |
+| 4 | `src/components/content/OpenInColab.astro` | component | 87 | src/components/content/OpenInColab.astro:1 |
 | 5 | `.claude/HANDOFF.md` | doc | 75 | .claude/HANDOFF.md:1 |
 | 6 | `src/components/content/RunSQL.astro` | component | 73 | src/components/content/RunSQL.astro:1 |
-| 7 | `src/components/content/Term.astro` | component | 62 | src/components/content/Term.astro:1 |
+| 7 | `src/components/content/Term.astro` | component | 65 | src/components/content/Term.astro:1 |
 | 8 | `astro.config.mjs` | config | 50 | astro.config.mjs:1 |
-| 9 | `agent:LESSON-STANDARD` | agent | 46 | .claude/agents/LESSON-STANDARD.md:1 |
-| 10 | `.claude/MISTAKES.md` | doc | 45 | .claude/MISTAKES.md:1 |
+| 9 | `.claude/MISTAKES.md` | doc | 46 | .claude/MISTAKES.md:1 |
+| 10 | `agent:LESSON-STANDARD` | agent | 46 | .claude/agents/LESSON-STANDARD.md:1 |
 | 11 | `D64` Learner progress in the brows… | decision | 36 | SPEC.md:90 |
 | 12 | `S6` Authoring components | spec-section | 33 | SPEC.md:293 |
 | 13 | `src/site.ts` | module | 33 | src/site.ts:1 |
@@ -33,7 +33,7 @@ Lookup: `node scripts/kb.mjs query <terms>` | `path <a> <b>` | `explain <id>`. I
 
 Label propagation; each community is named by its top-degree node.
 
-- **C1 Solution** (218): src/components/content/Solution.astro; src/components/content/Exercise.astro; src/components/content/OpenInColab.astro; src/components/content/RunSQL.astro; src/components/content/Term.astro; src/content/docs/core/designing-a-star-schema.mdx
+- **C1 Solution** (223): src/components/content/Solution.astro; src/components/content/Exercise.astro; src/components/content/OpenInColab.astro; src/components/content/RunSQL.astro; src/components/content/Term.astro; src/content/docs/core/designing-a-star-schema.mdx
 - **C2 HANDOFF.md** (57): .claude/HANDOFF.md; agent:LESSON-STANDARD LESSON-STANDARD; D42 In-page SQL runner; S3.1 Route map; D44 Stage cheatsheets; a math block i…; S7 Datasets
 - **C3 career-route.ts** (24): src/lib/career-route.ts; src/lib/career-route.ts#AE_BACK; src/lib/career-route.ts#AE_DA; src/lib/career-route.ts#AE_DBT; src/lib/career-route.ts#AE_SETUP; src/lib/career-route.ts#AeRoute
 - **C4 progress.ts** (21): src/lib/progress.ts; src/lib/progress.ts#DONE_KEY; src/lib/progress.ts#LAST_KEY; src/lib/progress.ts#Last; src/lib/progress.ts#MAX_DONE; src/lib/progress.ts#MAX_RAW

@@ -1,0 +1,563 @@
+---
+id: ml-engineer-tokenization
+title: 'Tokenization: how text becomes tokens'
+short_title: Tokenization
+description: Train byte-pair encoding and WordPiece by hand, then see how an open model's tokenizer splits cafe text, accents and numbers, and what that costs.
+stage: ml-engineer
+order: 220
+level: advanced
+duration: 80
+objectives:
+  - Train byte-pair encoding by hand, merge by merge, and apply the merges to a new word
+  - Explain why a byte-level tokenizer never meets an unknown character, and how WordPiece chooses its merges differently
+  - Find what splits oddly in the tokenizer of an open model, such as numbers, spellings and accents, and count tokens with the tokenizer of the model you call
+  - Relate a token count to a request's cost
+prerequisites:
+  - ml-engineer-text-embeddings-and-transformers
+  - python-pandas-text-cleaning
+notebook: notebooks/ml-engineer/ml-engineer-tokenization.ipynb
+reviewed: 2026-11-23
+sources:
+  - title: 'Hugging Face documentation: Tokenization algorithms (accessed 2026-11-28)'
+    url: https://huggingface.co/docs/transformers/tokenizer_summary
+  - title: 'Hugging Face LLM course: WordPiece tokenization (accessed 2026-11-28)'
+    url: https://huggingface.co/learn/llm-course/chapter6/6
+  - title: 'Sennrich, Haddow and Birch, Neural Machine Translation of Rare Words with Subword Units, section 3.2 (arXiv, full text, accessed 2026-11-28)'
+    url: https://arxiv.org/pdf/1508.07909
+  - title: "Wu et al., Google's Neural Machine Translation System, section 4.1, Wordpiece Model (arXiv, full text, accessed 2026-11-28)"
+    url: https://arxiv.org/pdf/1609.08144
+  - title: 'OpenAI Help Center: What are tokens and how to count them? (accessed 2026-11-28)'
+    url: https://help.openai.com/en/articles/4936856-what-are-tokens-and-how-to-count-them
+  - title: 'Model card: ibm-granite/granite-4.0-1b (accessed 2026-11-28)'
+    url: https://huggingface.co/ibm-granite/granite-4.0-1b
+status: draft
+---
+
+TODO(owner): Environment: a Colab notebook (D60) that downloads only the tokenizer files of Granite (a few megabytes, no model, no key, no account) and the cafe tables, and ran in about 2 seconds of computing on one CPU thread (not timed on Colab; the download of the tokenizer files is on top). Run on Linux, Python 3.13.18, `transformers` 5.24.1, pandas 3.0.5, twice with the same printed text; not run on a second set of versions, on Colab or on a GPU. The model is `ibm-granite/granite-4.0-1b` at the revision of lessons MLE8 to MLE12 (IBM, Apache 2.0, card opened 2026-11-28); the encoder tokenizer of Exercise 3 is `sentence-transformers/all-MiniLM-L6-v2` at the revision of MLE7. Invented for the lesson: the tiny corpus (ten cafe words with counts), the receipt text (built from the tables) and the SQL query; the $1.00 per million tokens read is the assumed price of MLE8, not any provider's. The stub's objective "count tokens for the same text in two languages" is replaced by one text in two Unicode forms (NFC and NFD, the dataset `cafe-menu-accents`) and by prose, numbers and code: the course is English only for now (D30). That Granite's tokenizer is a byte-level BPE with 100,000 merges is read from its `tokenizer.json` (printed in unit 4), not from the model card, which does not describe it. WordPiece is trained here as the Hugging Face course describes it (pair score = count / product of the part counts); Wu et al. say the original chooses units that maximize the language-model likelihood of the training data, so the score is the course's rule and not the original criterion (the lesson says so). Stub changes: the Hugging Face summary page stays as a source, five more pages were opened and added; the title and slug are kept; `short_title`, a notebook and `python-pandas-text-cleaning` (NFC and NFD) added to the prerequisites; no figure (D63: the printed merges and pieces say it). `reviewed` stays at the stub's date until you publish.
+
+## The question
+
+A prompt is priced and limited in <Term id="glossary-token">tokens</Term>, not in words, and a model can read only the pieces its tokenizer cuts. *How are the pieces chosen, and why do some texts, such as numbers, code and accented names, cost more than their length suggests?* Three texts of the cafe, with the number of words and of tokens that the tokenizer of the open model Granite makes of each:
+
+| text | words | tokens |
+|---|---:|---:|
+| `Pumpkin Spice Latte` | 3 | 6 |
+| `unit_price_usd` | 1 | 4 |
+| `2026-01-17 08:02:00` | 2 | 12 |
+
+By the end you can train the merges of a tokenizer by hand, say what the byte-level kind does with a character it never saw, and count the tokens of a text with the tokenizer of the model that will read it.
+
+<Aside type="note" title="You already know this">
+
+**Match.** In [*Text as numbers: tokens, embeddings and transformers*](/ml-engineer/text-embeddings-and-transformers/) (MLE7) a tokenizer cut text into pieces from a fixed list, and the model worked with the number of each piece. Here you build such a list.
+
+**Diverge.** There the tokenizer was given. Here the list comes from counting pairs in a text, so a different text gives a different list.
+
+</Aside>
+
+## Warm-up
+
+Try each one from memory, then open the answer. Forgot? Follow the link back to that part of the lesson: looking back is part of the review.
+
+1. In lesson [*Text as numbers: tokens, embeddings and transformers*](/ml-engineer/text-embeddings-and-transformers/#1-tokens-not-words) (MLE7), the tokenizer cut `COALESCE` into `coal`, `##es` and `##ce`. What does a `##` at the start of a piece mean?
+
+   <details>
+   <summary>answer</summary>
+
+   The piece continues the word before it.
+
+   </details>
+
+2. Two board names print alike, `Café espresso`, but one is stored in NFC and the other in NFD (from [*Cleaning text columns*](/python/pandas-text-cleaning/#3-nfc-texts-that-look-the-same), P18). Say what NFC and NFD are, and what `==` answers.
+
+   <details>
+   <summary>answer</summary>
+
+   NFC stores `é` as one character and NFD as an `e` followed by a separate accent mark. The texts print alike but are not equal, so `==` answers False.
+
+   </details>
+
+## The big idea
+
+A tokenizer starts from single characters or bytes and repeatedly glues together the pairs that its training text shows most, until the list of pieces has the size you asked for.
+
+## Learn by doing
+
+About 80 minutes, 4 new ideas: byte-pair encoding by hand, bytes so that nothing is unknown, WordPiece's other rule, the tokenizer of a real model. The setup cells loaded the tokenizer files of `granite-4.0-1b` (IBM, Apache 2.0; only the tokenizer, no model), read the cafe tables from the release tag `v1.0.0`, and made `CORPUS`: ten cafe words and how often each occurs, 33 words in all. No key is needed, and the notebook computes for about two seconds.
+
+<OpenInColab />
+
+### 1. Byte-pair encoding, merge by merge
+
+**Idea.** Byte-pair encoding (BPE) is described in section 3.2 of Sennrich, Haddow and Birch: initialize the symbol list with the characters, write each word as its characters plus a special end-of-word symbol (here `_`), then repeatedly count all pairs of neighboring symbols and replace the most frequent pair with a new symbol. The size of the final list is the starting list plus the number of merges, which the paper calls the only hyperparameter of the algorithm. Pairs do not cross word boundaries, and each word counts as often as it occurs. The notebook breaks ties alphabetically, a rule of its own.
+
+**Try it:** write each word as symbols, print the four most frequent pairs, then learn 12 merges and print each with its count.
+
+```python
+def to_symbols(word, byte_level=False):
+    """A word as a tuple of symbols plus the end-of-word symbol `_`: its characters, or the bytes of its UTF-8 form."""
+    if byte_level:
+        return tuple(bytes([b]) for b in word.encode("utf-8")) + (b"_",)
+    return tuple(word) + ("_",)
+
+
+def pair_counts(words):
+    """How often each pair of neighboring symbols occurs, every word weighted by its frequency."""
+    counts = Counter()
+    for symbols, n in words.items():
+        for pair in zip(symbols, symbols[1:]):
+            counts[pair] += n
+    return counts
+
+
+def merge_pair(symbols, pair):
+    """The same word with every occurrence of `pair` replaced by one symbol."""
+    out, i = [], 0
+    while i < len(symbols):
+        if i < len(symbols) - 1 and (symbols[i], symbols[i + 1]) == pair:
+            out.append(symbols[i] + symbols[i + 1])
+            i += 2
+        else:
+            out.append(symbols[i])
+            i += 1
+    return tuple(out)
+
+
+def train_bpe(corpus, n_merges, byte_level=False):
+    """The first n_merges merges, as (pair, count), most frequent pair first, ties in alphabetical order."""
+    words = {to_symbols(w, byte_level): n for w, n in corpus.items()}
+    merges = []
+    for _ in range(n_merges):
+        counts = pair_counts(words)
+        best = min(counts, key=lambda p: (-counts[p], p))
+        merges.append((best, counts[best]))
+        new = {}
+        for symbols, n in words.items():
+            merged = merge_pair(symbols, best)
+            new[merged] = new.get(merged, 0) + n
+        words = new
+    return merges
+
+
+def show(symbols):
+    """Symbols for printing; a byte that is not a plain letter is written as <hex>."""
+    return ["".join(chr(b) if 32 < b < 127 else f"<{b:02x}>" for b in s) if isinstance(s, bytes) else s for s in symbols]
+
+
+start = {to_symbols(w): n for w, n in CORPUS.items()}
+print(sorted(pair_counts(start).items(), key=lambda item: (-item[1], item[0]))[:4])
+merges = train_bpe(CORPUS, 12)
+for step, (pair, count) in enumerate(merges, 1):
+    print(step, pair[0], "+", pair[1], count)
+```
+
+**Predict:** Which pair is merged first, and how often does it occur? What will the pair counts look like when two pairs tie?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+[(('t', 'e'), 15), (('a', '_'), 9), (('e', '_'), 9), (('a', 't'), 8)]
+1 t + e 15
+2 a + _ 9
+3 a + t 8
+4 at + te 8
+5 l + atte 8
+6 c + e 7
+7 d + _ 7
+8 i + ce 7
+9 latte + _ 6
+10 c + h 5
+11 m + o 5
+12 mo + ch 5
+```
+
+</details>
+
+*Why:* The first line is the four most frequent pairs at the start: `t` + `e` occurs 15 times (8 times in `latte` and `lattes`, 7 in `tea` and `teas`), and `a` + `_` and `e` + `_` tie at 9. The tie rule picked `a` + `_` for step 2. Merges 3 to 5 build `latte` (`a` + `t`, `at` + `te`, `l` + `atte`), 9 makes the word whole with its end mark, and 10 to 12 build `moch`. A merged symbol can merge again, so a few merges write a frequent word as one piece, and a rare word stays in several.
+
+**Try it:** apply the 12 merges, in the order they were learned, to four words: two from the corpus and two that were not in it. A letter the corpus never showed is written `<unk>` (unknown). Print the size of the symbol list (15 starting symbols and 12 merges) beside each.
+
+```python
+ALPHABET = {c for word in CORPUS for c in word} | {"_"}                      # the letters the corpus showed
+
+
+def encode(word, merges, byte_level=False, alphabet=None):
+    """Write a word as the symbols of its characters (or bytes), then apply the merges in the order they were learned."""
+    symbols = to_symbols(word, byte_level)
+    if alphabet is not None:
+        symbols = tuple(s if s in alphabet else "<unk>" for s in symbols)       # a character the corpus never showed
+    for pair, _ in merges:
+        symbols = merge_pair(symbols, pair)
+    return symbols
+
+
+for word in ["lattes", "iced", "chai", "teacup"]:
+    print(word, len(ALPHABET) + len(merges), show(encode(word, merges, alphabet=ALPHABET)))
+```
+
+**Predict:** How are `lattes` and `iced` written, and what happens to `chai` and to `teacup`?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+lattes 27 ['latte', 's', '_']
+iced 27 ['ice', 'd_']
+chai 27 ['ch', 'a', 'i', '_']
+teacup 27 ['te', 'a', 'c', '<unk>', '<unk>', '_']
+```
+
+</details>
+
+*Why:* The list has 27 symbols. `lattes` is `latte` and `s`, then the end mark: the merges that built `latte` apply to a word the corpus has only twice. `iced` becomes `ice` and `d_`. The word `chai` never occurred but its letters did, so it is written with the pieces that fit: `ch`, `a`, `i`, `_`. `teacup` has two letters the corpus never showed, `u` and `p`, so two symbols are `<unk>` and the model could not tell which letters they were.
+
+### 2. Bytes, so that no character is unknown
+
+**Idea.** Starting from characters leaves a gap: any character the training text lacked has no symbol. A footnote of section 3.2 of the paper notes that the only symbols unknown at test time are unknown characters, or symbols whose every occurrence was merged away. The Hugging Face tokenizer documentation describes the fix: byte-level BPE uses the 256 byte values as the starting list, so that every word can be tokenized without an unknown token. UTF-8 writes every character as one or more bytes; the merges then glue bytes that often go together into one piece.
+
+**Try it:** add three accented words to the corpus, learn 16 merges on bytes (a byte that is not a plain letter is written `<hex>`), print merges 9, 12 and 13, and encode four words with the byte-level merges. First print what the character-level tokenizer of unit 1 did to `jalapeño`.
+
+```python
+CORPUS2 = {**CORPUS, "café": 4, "cafés": 1, "latté": 2}                       # the same corpus and three accented words
+byte_merges = train_bpe(CORPUS2, 16, byte_level=True)
+for step, (pair, count) in enumerate(byte_merges, 1):
+    if step in (9, 12, 13):
+        print(step, show(pair), count)
+print(show(encode("jalapeño", merges, alphabet=ALPHABET)))
+for word in ["café", "latté", "jalapeño", "☕"]:
+    print(word, len(word), len(word.encode("utf-8")), show(encode(word, byte_merges, byte_level=True)))
+```
+
+**Predict:** Which words need more symbols than characters, and is any of them unknown?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+9 ['<c3>', '<a9>'] 7
+12 ['<c3><a9>', '_'] 6
+13 ['a', 'f'] 5
+['<unk>', 'a', 'l', 'a', '<unk>', 'e', '<unk>', 'o', '_']
+café 4 5 ['caf', '<c3><a9>_']
+latté 5 6 ['lat', 't', '<c3><a9>_']
+jalapeño 8 9 ['j', 'a', 'l', 'a', 'p', 'e', '<c3>', '<b1>', 'o', '_']
+☕ 1 3 ['<e2>', '<98>', '<95>', '_']
+```
+
+</details>
+
+*Why:* Merge 9 glues the two bytes of `é`, `c3` and `a9`, which occur together 7 times in `café`, `cafés` and `latté`, and merge 12 joins that `é` to the end mark. The first line is the character-level tokenizer meeting `jalapeño`: three of its letters are `<unk>`. Then the byte-level one: `café` has 4 characters and 5 bytes, and comes out as two symbols; `jalapeño` has 8 characters and 9 bytes, and `ñ` stays as its two bytes `c3 b1` because no corpus word had it; the cup `☕` is one character and 3 bytes, with no merge for them. Nothing is unknown, at the price of more symbols for what the corpus rarely showed.
+
+### 3. WordPiece merges by another rule
+
+**Idea.** WordPiece, the tokenizer of the BERT family (the encoder of lesson MLE7 uses it), also starts from characters and merges pairs, but it marks every letter after the first of a word with `##`, and the Hugging Face course scores a pair as its count divided by the product of the counts of its two parts. A pair of two common symbols scores low even when frequent; a pair whose parts almost never occur apart scores high. Wu et al. add that the original model is chosen to maximize the language-model likelihood of the training data, so this score is the course's simplified rule. To cut a word, WordPiece takes the longest piece of its list from the front, then continues with `##` pieces; if no piece fits, the whole word is `[UNK]`, as the course says.
+
+**Try it:** train 12 WordPiece merges on the same corpus, print the first four beside the first four of BPE (merge, its count and, for WordPiece, its score), and cut `lattes` and `teacup` with both tokenizers.
+
+```python
+def train_wordpiece(corpus, n_merges):
+    """The vocabulary and the first n_merges merges, as (pair, count, score); the score is count / (count of part 1 x count of part 2)."""
+    words = {tuple([w[0]] + ["##" + c for c in w[1:]]): n for w, n in corpus.items()}
+    vocab = {s for symbols in words for s in symbols}
+    merges = []
+    for _ in range(n_merges):
+        parts = Counter()
+        for symbols, n in words.items():
+            for s in symbols:
+                parts[s] += n
+        counts = pair_counts(words)
+        score = {p: c / (parts[p[0]] * parts[p[1]]) for p, c in counts.items()}
+        best = min(score, key=lambda p: (-score[p], p))
+        a, c = best
+        joined = a + c[2:] if c.startswith("##") else a + c
+        merges.append((best, counts[best], round(score[best], 3)))
+        vocab.add(joined)
+        new = {}
+        for symbols, n in words.items():
+            out, i = [], 0
+            while i < len(symbols):
+                if i < len(symbols) - 1 and (symbols[i], symbols[i + 1]) == best:
+                    out.append(joined)
+                    i += 2
+                else:
+                    out.append(symbols[i])
+                    i += 1
+            new[tuple(out)] = new.get(tuple(out), 0) + n
+        words = new
+    return vocab, merges
+
+
+def wordpiece(word, vocab):
+    """Longest piece of the vocabulary first; the pieces after the first carry ##; a word that cannot be covered is [UNK]."""
+    pieces, start = [], 0
+    while start < len(word):
+        end = len(word)
+        while end > start and (word[start:end] if start == 0 else "##" + word[start:end]) not in vocab:
+            end -= 1
+        if end == start:
+            return ["[UNK]"]
+        pieces.append(word[start:end] if start == 0 else "##" + word[start:end])
+        start = end
+    return pieces
+
+
+vocab, wp_merges = train_wordpiece(CORPUS, 12)
+for step in range(1, 5):
+    (a, c), count, score = wp_merges[step - 1]
+    print(step, "WordPiece", a, "+", c, count, score, "| BPE", merges[step - 1][0][0], "+", merges[step - 1][0][1], merges[step - 1][1])
+for word in ["lattes", "teacup"]:
+    print(word, wordpiece(word, vocab), show(encode(word, merges, alphabet=ALPHABET)))
+```
+
+**Predict:** Does WordPiece begin with the pair that BPE merged first? How does each tokenizer write `lattes` and `teacup`?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+1 WordPiece b + ##r 3 0.333 | BPE t + e 15
+2 WordPiece ##l + ##d 3 0.143 | BPE a + _ 9
+3 WordPiece ##o + ##ld 3 0.125 | BPE a + t 8
+4 WordPiece c + ##old 3 0.333 | BPE at + te 8
+lattes ['latt', '##e', '##s'] ['latte', 's', '_']
+teacup ['[UNK]'] ['te', 'a', 'c', '<unk>', '<unk>', '_']
+```
+
+</details>
+
+*Why:* WordPiece starts with `b` + `##r`, count 3 and score 3 / (3 x 3) = 0.333: `b` and `##r` occur 3 times each, only in `brew`, so they always occur together. BPE's `t` + `e`, count 15, has a low score here because `t` and `e` are both common. Merge 4 of WordPiece is `c` + `##old`, again a pair that never occurs apart. Merges differ, so the pieces differ: `lattes` is `latt`, `##e`, `##s` against BPE's `latte`, `s`, `_`. `teacup` is `[UNK]` as a whole for WordPiece (it has no `##u`), where BPE writes `te`, `a`, `c`, two `<unk>` and the end mark. A tokenizer's list belongs to its algorithm and its text.
+
+### 4. The tokenizer of a real model
+
+**Idea.** The tokenizer of `granite-4.0-1b` is the same idea at scale. The first cell prints what its file says: the model type, the number of merges, the two steps that cut a text before the merges, and the rule of the first step, a regular expression.
+
+**Try it:** print the size of the vocabulary, the model type, the number of merges, the pre-tokenizer steps and the regular expression. Then cut a dozen strings into pieces and print each with its bytes and its number of tokens: the number 1015 and some written like it, a date, a column name, a word in three spellings and one in capitals, an accented letter and a coffee cup.
+
+```python
+spec = json.loads(tok.backend_tokenizer.to_str())
+print(len(tok), spec["model"]["type"], len(spec["model"]["merges"]), [step["type"] for step in spec["pre_tokenizer"]["pretokenizers"]])
+print(spec["pre_tokenizer"]["pretokenizers"][0]["pattern"]["Regex"])
+for s in ["1015", "10150", "1,015", "$1,234.50", "2026-01-17 08:02:00", "unit_price_usd", "Latte", "latte", " latte", "LATTE", "é", "☕"]:
+    pieces = tok.tokenize(s)
+    print(repr(s), len(s.encode("utf-8")), len(pieces), pieces)
+```
+
+**Predict:** How do `1015` and `10150` split? Are `Latte`, `latte` and `latte` with a space before it the same tokens? How many tokens do `é` and `☕` need?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+100352 BPE 100000 ['Split', 'ByteLevel']
+(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}{1,3}| ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+
+'1015' 4 2 ['101', '5']
+'10150' 5 2 ['101', '50']
+'1,015' 5 3 ['1', ',', '015']
+'$1,234.50' 9 6 ['$', '1', ',', '234', '.', '50']
+'2026-01-17 08:02:00' 19 12 ['202', '6', '-', '01', '-', '17', 'Ġ', '08', ':', '02', ':', '00']
+'unit_price_usd' 14 4 ['unit', '_price', '_us', 'd']
+'Latte' 5 2 ['Lat', 'te']
+'latte' 5 2 ['lat', 'te']
+' latte' 6 2 ['Ġlat', 'te']
+'LATTE' 5 2 ['LAT', 'TE']
+'é' 2 1 ['Ã©']
+'☕' 3 2 ['âĺ', 'ķ']
+```
+
+</details>
+
+*Why:* The first line gives 100,352 entries, BPE with 100,000 merges, a regular-expression step and a byte-level step. In the regular expression, `\p{N}{1,3}` reads as "up to three digits in a row", and a number splits in groups of that size from the left: `1015` is `101` and `5`, and `10150` is `101` and `50`, so the same last digit `5` is a different piece in the two. Writing it as `1,015` gives `1`, `,`, `015`: the comma moves the groups, and a model that reads digits through these pieces sees the same quantity in different shapes. The date takes 12 tokens for 19 characters: every number, hyphen and colon is a piece. `unit_price_usd` is cut into `unit`, `_price`, `_us` and `d`: each underscore stays with the piece after it, and the last letter of `usd` is alone. `Latte`, `latte`, `latte` with a space before it, and `LATTE` are all two tokens but four different first pieces (`Lat`, `lat`, `Ġlat`, `LAT`; the byte-level display writes a space as `Ġ`): spelling, case and the space before a word change the pieces. `é` is 2 bytes and one token, because the vocabulary has it; the cup is 3 bytes and 2 tokens: two of its bytes are glued into one piece and the third stands alone.
+
+**Idea.** A request is priced in tokens (in lesson MLE8, at an assumed $1.00 per million tokens read), and the OpenAI help page gives rules of thumb for English: one token is about 4 characters and about three-quarters of a word, and the page calls them estimates. Whether they fit your text is a measurement.
+
+**Try it:** count the characters, words and tokens of five texts: the 16 product names, the 16 board names of store 1, one receipt (order 1001, built from the tables), one SQL query and the file `orders.csv`. Then print what it costs to put `orders.csv` into each of 1,000 requests, at the assumed price.
+
+```python
+def receipt(order_id):
+    """One order as the text of a receipt, built from the tables."""
+    order = tables["orders"].set_index("order_id").loc[order_id]
+    store = tables["stores"].set_index("store_id").loc[order["store_id"], "store_name"]
+    lines = tables["order_items"].query("order_id == @order_id").merge(tables["products"], on="product_id")
+    text = f"Order {order_id}, {store}, {order['ordered_at']}, {order['status']}, {order['payment_method']}\n"
+    return text + "\n".join(f"{row.quantity} x {row.product_name} ${row.quantity * row.unit_price_usd:.2f}" for row in lines.itertuples())
+
+
+SQL = "SELECT store_id, SUM(quantity) AS units FROM order_items GROUP BY store_id;"
+boards = tables["boards"]
+texts = {"product names": "\n".join(tables["products"]["product_name"]),
+         "board names, store 1": "\n".join(boards.loc[boards["store_id"] == 1, "board_name"]),
+         "receipt, order 1001": receipt(1001),
+         "SQL query": SQL,
+         "orders.csv": orders_text}
+PRICE_IN = 1.00                                                               # dollars per million tokens read: assumed for this lesson, not any provider's price
+for label, text in texts.items():
+    n = len(tok(text, add_special_tokens=False)["input_ids"])
+    print(f"{label}: {len(text)} characters, {len(text.split())} words, {n} tokens, {len(text) / n:.2f} characters a token")
+n_file = len(tok(texts["orders.csv"], add_special_tokens=False)["input_ids"])
+print(round(n_file / 1_000_000 * PRICE_IN * 1000, 2), "dollars for 1,000 requests that each carry orders.csv")
+```
+
+**Predict:** Which text will break the 4-characters rule the most, and how many dollars will 1,000 requests that each carry `orders.csv` cost?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+product names: 201 characters, 30 words, 65 tokens, 3.09 characters a token
+board names, store 1: 261 characters, 41 words, 93 tokens, 2.81 characters a token
+receipt, order 1001: 117 characters, 20 words, 50 tokens, 2.34 characters a token
+SQL query: 75 characters, 10 words, 17 tokens, 4.41 characters a token
+orders.csv: 82348 characters, 3601 words, 43214 tokens, 1.91 characters a token
+43.21 dollars for 1,000 requests that each carry orders.csv
+```
+
+</details>
+
+*Why:* Each line gives the characters, the words, the tokens and the characters for each token. The SQL query is 4.41 characters a token, close to the rule: its words are common and its punctuation is merged into them. The product names are 3.09 and the board names 2.81, because the names are short words and the accents split them. The receipt is 2.34 and `orders.csv`, a file of numbers, dates and commas, is 1.91, less than half of 4: it is 82,348 characters but 43,214 tokens. At $1.00 per million tokens read, 1,000 requests that each carry the file cost $43.21. The price follows the tokens, not the characters. This counts the tokens read only; a reply is priced separately.
+
+<Aside type="tip" title="Remember">
+
+- BPE counts pairs of neighbors, weighted by how often each word occurs, and merges the most frequent; the size of the list is the starting list plus the merges.
+- A tokenizer that starts from characters can meet an unknown one; one that starts from the 256 bytes cannot, and pays in more pieces for what its text rarely showed.
+- WordPiece scores a pair by its count over the product of its parts' counts, and cuts a word with the longest pieces first; a word it cannot cover is `[UNK]`.
+- Numbers split in groups of up to three digits, and case and a space before a word change the pieces.
+- A rule of thumb such as 4 characters a token fits English prose; measure the text you send.
+
+**Common trap:** a token is a word, or four characters. `orders.csv` has 3,601 words and 43,214 tokens, 1.91 characters each.
+
+</Aside>
+
+## Finish it
+
+<Exercise id="ml-engineer-tokenization-1">
+
+**More merges.** Train 20 merges instead of 12 on the tiny corpus of units 1 to 3. Put in `answer_1` a list of two things: how `teas` is written after those 20 merges (the list of its symbols, with `show`), and the 20th merge as the text of its two parts joined by a plus sign, such as `'a+b'`. Expected: `answer_1` is a list of a list of symbols and a short text.
+
+```python
+merges20 = train_bpe(CORPUS, 20)
+teas = show(encode("teas", merges20, alphabet=ALPHABET))          # given: how teas is written after 20 merges
+answer_1 = None  # replace None with [teas, the 20th merge as "part+part"]
+```
+
+<details>
+<summary>Hint</summary>
+
+`merges20` is a list of `(pair, count)`; the 20th is `merges20[19]`, and `pair` is a tuple of two symbols.
+
+</details>
+
+<details>
+<summary>Half-solution</summary>
+
+```python
+pair = merges20[19][0]
+answer_1 = [teas, pair[0] + "+" + pair[1]]
+```
+
+</details>
+
+<Solution>
+
+```python
+merges20 = train_bpe(CORPUS, 20)
+teas = show(encode("teas", merges20, alphabet=ALPHABET))
+pair = merges20[19][0]
+answer_1 = [teas, pair[0] + "+" + pair[1]]
+```
+
+The answer is `[['te', 'as_'], 'bre+w']`. The merges 13 to 20 are `s + _` (5 times), `te + a_` (5), `ice + d_` (4), `moch + a_` (4), `a + s_` (3), `b + r` (3), `br + e` (3) and `bre + w` (3): the most frequent pairs first, and ties in alphabetical order. After 20 merges `tea` is one symbol, but `teas`, which occurs only twice, is still `te` and `as_`. The merge that makes it whole is `te` + `as_`, which gives `teas_`: it occurs only twice, so it comes after every pair that occurs three times and is not among the first 24 merges. `cold` is still four symbols. More merges write more words whole; the size of the vocabulary is the number of letters plus the number of merges.
+
+</Solution>
+
+</Exercise>
+
+## On your own
+
+<Exercise id="ml-engineer-tokenization-2">
+
+**Price the boards.** Before you start, say in one sentence what you expect: the three cafes print the same 16 products, so their boards should cost about the same. Then write the cell yourself, in the empty cell of the notebook: for stores 2 and 3 of `boards` join the 16 `board_name` values of the store with a newline, count the tokens of Granite's tokenizer with `add_special_tokens=False`, and put the two counts, store 2 first, in the list `answer_2`. Expected: `answer_2` is a list of two whole numbers.
+
+<details>
+<summary>Hint</summary>
+
+`boards.loc[boards['store_id'] == s, 'board_name']` gives the names of store `s`; `texts` in unit 4 did the same for store 1.
+
+</details>
+
+<details>
+<summary>Half-solution</summary>
+
+```python
+answer_2 = [len(tok("\n".join(...), add_special_tokens=False)["input_ids"]) for s in [2, 3]]
+```
+
+</details>
+
+<Solution>
+
+```python
+answer_2 = [len(tok("\n".join(boards.loc[boards["store_id"] == s, "board_name"]), add_special_tokens=False)["input_ids"]) for s in [2, 3]]
+```
+
+The answer is `[104, 97]`: store 2 costs 104 tokens and store 3 costs 97, and store 1 cost 93 in unit 4. The three boards print the same 16 names, but they are stored in different Unicode forms (lesson P18): Old Town in NFC, where `é` is one character, Campus in NFD, where it is an `e` plus a combining accent, and Harbor in NFD for half of its names. Granite's vocabulary has a token for the one-character `ñ` or `é`, but the combining accents of NFD are pieces of their own: `Piña colada iced tea` is 7 tokens in NFC and 9 in NFD, because the tilde costs two tokens of one byte each. Normalize all three boards to NFC and each costs 93. The same name can cost different tokens, and so a different price, depending on how it was typed.
+
+</Solution>
+
+</Exercise>
+
+## Check yourself
+
+1. Without looking back: a tokenizer starts from single characters. What happens to a character that its training text never showed, and what does a byte-level tokenizer do instead?
+
+   <details>
+   <summary>answer</summary>
+
+   The character has no symbol, so it becomes an unknown token. A byte-level tokenizer starts from the 256 byte values of the UTF-8 text, so every character is made of known bytes, at the price of more pieces for rare characters.
+
+   </details>
+
+<Exercise id="ml-engineer-tokenization-3">
+
+**Spot the flaw.** A colleague prices a request to Granite for `QUERY` and counts its tokens with the tokenizer of the encoder of lesson MLE7, as the given cell shows: `colleague`. Count the tokens that Granite itself will read (`tok`, without special tokens) and put in `answer_3` the list of two numbers: the colleague's count and Granite's. Expected: `answer_3` is a list of two whole numbers.
+
+```python
+QUERY = "SELECT p.product_name, SUM(oi.quantity * p.unit_price_usd) AS revenue FROM order_items AS oi JOIN products AS p ON p.product_id = oi.product_id GROUP BY p.product_name ORDER BY revenue DESC LIMIT 5;"
+other = AutoTokenizer.from_pretrained("sentence-transformers/all-MiniLM-L6-v2", revision="1110a243fdf4706b3f48f1d95db1a4f5529b4d41")      # the tokenizer of the encoder of lesson MLE7
+colleague = len(other(QUERY, add_special_tokens=False)["input_ids"])          # the colleague's count of the tokens of QUERY
+
+answer_3 = None  # replace None with [the colleague's count, Granite's count]
+```
+
+<details>
+<summary>Hint</summary>
+
+The colleague's count is already in `colleague`; the tokenizer of the model you call is `tok`.
+
+</details>
+
+<details>
+<summary>Half-solution</summary>
+
+```python
+answer_3 = [colleague, ...]
+```
+
+</details>
+
+<Solution>
+
+```python
+answer_3 = [colleague, len(tok(QUERY, add_special_tokens=False)["input_ids"])]
+```
+
+The answer is `[63, 48]`. The colleague counted 63 tokens with the tokenizer of the encoder of lesson MLE7, a WordPiece tokenizer that makes every underscore and every dot a piece of its own; Granite itself reads 48 tokens, because its vocabulary has pieces such as `_name` and `.product`. The colleague's count is 31 percent too high. A tokenizer belongs to one model: the count that sets the price and the limit is the count of the tokenizer of the model you call, and a count with another tokenizer is only an estimate.
+
+</Solution>
+
+</Exercise>
+
+**Can you do it?** *I can train the merges of a byte-pair tokenizer by hand, say what a byte-level tokenizer does with an unknown character, and count the tokens and the cost of a text with the tokenizer of the model that will read it.*
+Test: Exercise ml-engineer-tokenization-2, done from the notebook without opening the hints.
+
+The pattern to remember: **count pairs, merge the most frequent, repeat; start from bytes so nothing is unknown; measure the tokens of the text with the tokenizer of the model you call.**
