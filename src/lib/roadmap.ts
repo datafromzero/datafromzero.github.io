@@ -59,11 +59,13 @@ export interface DeepDiveDef {
 	fromOrder: number;
 	title: string;
 	note: string;
+	/** The sidebar group label: short enough for one line of the 20rem sidebar, where the bold group font wraps the full label to three. */
+	sidebar: string;
 }
 
 export const DEEP_DIVES: Readonly<Record<string, DeepDiveDef>> = {
-	'data-engineer': { fromOrder: 200, title: 'Deep dive: database internals', note: 'Optional, not required for a first job.' },
-	'ml-engineer': { fromOrder: 200, title: 'Deep dive: deep learning and NLP', note: 'Optional, not required for a first job.' },
+	'data-engineer': { fromOrder: 200, title: 'Deep dive: database internals', note: 'Optional, not required for a first job.', sidebar: 'Deep dive (optional)' },
+	'ml-engineer': { fromOrder: 200, title: 'Deep dive: deep learning and NLP', note: 'Optional, not required for a first job.', sidebar: 'Deep dive (optional)' },
 };
 
 /** True when a lesson of `stage` with this `order` sits in the stage's deep dive. */

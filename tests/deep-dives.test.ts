@@ -90,7 +90,8 @@ describe('deep dives in the real content and the sidebar', () => {
 		] as const) {
 			const items = buildSidebar(true).find((g) => g.label === label)!.items;
 			const last = items[items.length - 1] as { label: string; collapsed?: boolean; items: { attrs?: Record<string, string> }[] };
-			assert.equal(last.label, deepDiveLabel(id));
+			assert.equal(last.label, DEEP_DIVES[id].sidebar);
+			assert.equal(last.label, 'Deep dive (optional)'); // one sidebar line; the full label is too long for it
 			assert.equal(last.collapsed, true);
 			assert.ok(last.items.every((i) => codes.test(i.attrs!['data-code'])));
 			assert.ok(items.slice(0, -1).every((i) => 'link' in i));
