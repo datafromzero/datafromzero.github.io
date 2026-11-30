@@ -6,7 +6,7 @@ description: Fit small trees one after another, stop the model before it overfit
 stage: data-scientist
 order: 80
 level: advanced
-duration: 80
+duration: 75
 objectives:
   - Explain boosting as trees that each fix the errors of the ones before
   - Stop early to avoid overfitting
@@ -92,13 +92,13 @@ Boosting builds a model one small tree at a time, each fitted to what the trees 
 
 ## Learn by doing
 
-About 80 minutes, 4 new ideas: trees in sequence, early stopping, the learning rate against the number of trees, and tuning on folds; a short last unit gives the verdict. The setup cell holds `boost(...)`, a gradient-boosted model, and the forest of lesson DS7. Everything runs on the 13,362 training people.
+About 75 minutes, 4 new ideas: trees in sequence, early stopping, the learning rate against the number of trees, and tuning on folds; a short last unit gives the verdict. The setup cell holds `boost(...)`, a gradient-boosted model, and the forest of lesson DS7. Everything runs on the 13,362 training people.
 
 <OpenInColab />
 
 ### 1. Trees in sequence
 
-**Idea.** In a *gradient-boosted* model the trees are built one after another, and each is fitted to correct the errors of the ones before it; the scikit-learn guide puts it as each tree being "trained to correct the errors made by the previous ones". The model's score for a person adds up the trees' contributions, each scaled by the `learning_rate`. The 2001 paper by the statistician Jerome Friedman, where the method comes from, connects this to steepest-descent minimization of the loss, which is the gradient in the name. `max_iter` is the number of trees, and `max_leaf_nodes` and `min_samples_leaf` size each tree. The model is `HistGradientBoostingClassifier`. It first bins each column into integer-valued bins (typically 256), so that a split is chosen from a few bin edges instead of every value, the histogram method that the scikit-learn guide says was inspired by LightGBM; LightGBM (a project that began at Microsoft) and XGBoost (a community project that began at the University of Washington) use the same histogram idea under other parameter names, such as `num_leaves` and `min_data_in_leaf` in LightGBM and `max_depth` and `eta` in XGBoost, so what you learn here carries over to both.
+**Idea.** In a *gradient-boosted* model the trees are built one after another, and each is fitted to correct the errors of the ones before it; the scikit-learn guide puts it as each tree being "trained to correct the errors made by the previous ones". The model's score for a person adds up the trees' contributions, each scaled by the `learning_rate`. The 2001 paper by the statistician Jerome Friedman, where the method comes from, connects this to steepest-descent minimization of the loss, which is the gradient in the name. `max_iter` is the number of trees, and `max_leaf_nodes` and `min_samples_leaf` size each tree. The model is `HistGradientBoostingClassifier`. It first bins each column into integer-valued bins (up to 255, the default of `max_bins`), so that a split is chosen from a few bin edges instead of every value, the histogram method that the scikit-learn guide says was inspired by LightGBM; LightGBM (a project that began at Microsoft) and XGBoost (a community project that began at the University of Washington) use the same histogram idea under other parameter names, such as `num_leaves` and `min_data_in_leaf` in LightGBM and `max_depth` and `eta` in XGBoost, so what you learn here carries over to both.
 
 **Try it:** fit two boosted models of 300 trees, one with the default settings and one with small trees, and score them on the fitting part and on the validation part after every tree.
 
@@ -339,7 +339,10 @@ boosted over day-7 [-0.002, -0.004, 0.001] boosted over forest [0.0, -0.003, 0.0
 
 *Why:* No. The day-7 model scores 0.690, the boosted model 0.688 and the forest 0.688. The boosted model's gain over the day-7 model is -0.002, with a 95 percent interval of -0.004 to 0.001, and over the forest 0.000, -0.003 to 0.002: both intervals include 0. Three kinds of model, from a straight line to boosted trees, land within 0.002 of each other on the test people and between 0.688 and 0.692 on the folds. That points at the columns, not at the algorithm, as the limit: a week of counts is a noisy sign of how active someone is. The team keeps the simplest model, the logistic one.
 
-**Then check the chances.** The scores above rank people. The cost rule of lesson [*Logistic regression*](/data-scientist/logistic-regression-in-practice/#3-can-the-chances-be-read-as-chances) (DS4) also reads the chances as chances, so bin them as that lesson did: a model is calibrated when, among the people it gives a chance of about 0.8, about 80 percent have the outcome (the scikit-learn guide's definition). Check three sets of validation chances: the boosted model of unit 4, refitted on the fitting part so that the validation part is unseen; the 300 default trees of unit 2; and those 300 trees inside `CalibratedClassifierCV` with the isotonic method and five folds.
+<details>
+<summary>Why it works (optional, for the curious)</summary>
+
+**Can the chances be read as chances?** The scores above rank people, but the cost rule of lesson [*Logistic regression*](/data-scientist/logistic-regression-in-practice/#3-can-the-chances-be-read-as-chances) (DS4) reads the chances as chances. A model is calibrated when, among the people it gives a chance of about 0.8, about 80 percent have the outcome (the [scikit-learn guide](https://scikit-learn.org/stable/modules/calibration.html)'s definition). Bin the validation chances as lesson DS4 did, for the boosted model of unit 4 refitted on the fitting part (so the validation part is unseen), for the 300 default trees of unit 2, and for those trees inside `CalibratedClassifierCV` (isotonic, five folds).
 
 ```python
 def bin_table(p):
@@ -353,31 +356,24 @@ repaired = CalibratedClassifierCV(boost(max_iter=300), method="isotonic", cv=5).
 chances = {"tuned": tuned.predict_proba(X_val)[:, 1], "300 trees": full.predict_proba(X_val)[:, 1], "repaired": repaired.predict_proba(X_val)[:, 1]}
 table_5 = pd.concat({tag: bin_table(p) for tag, p in chances.items()}, axis=1)
 print(table_5.to_string())
-print({tag: round(float(log_loss(y_val, p)), 3) for tag, p in chances.items()})
-print({tag: round(float(roc_auc_score(y_val, p)), 3) for tag, p in chances.items()})
+print({tag: (round(float(log_loss(y_val, p)), 3), round(float(roc_auc_score(y_val, p)), 3)) for tag, p in chances.items()})      # log-loss and AUC on the validation part
 ```
 
-**Predict:** Will the boosted model's mean chance be within 0.02 of the share who churned in every bin, as the day-7 model's was in lesson DS4? And will the 300 default trees be that close?
-
-<details>
-<summary>Reveal the result</summary>
-
 ```text
-                  tuned                 300 trees                  repaired              
+                  tuned                 300 trees                  repaired
             mean_chance share_churned mean_chance share_churned mean_chance share_churned
-bin                                                                                      
+bin
 (0.0, 0.3]        0.230         0.216       0.163         0.298       0.232         0.184
 (0.3, 0.45]       0.385         0.366       0.380         0.406       0.391         0.369
 (0.45, 0.6]       0.520         0.534       0.528         0.537       0.517         0.527
 (0.6, 0.75]       0.667         0.657       0.673         0.617       0.677         0.655
 (0.75, 1.0]       0.795         0.792       0.821         0.764       0.782         0.795
-{'tuned': 0.627, '300 trees': 0.66, 'repaired': 0.641}
-{'tuned': 0.699, '300 trees': 0.671, 'repaired': 0.671}
+{'tuned': (0.627, 0.699), '300 trees': (0.66, 0.671), 'repaired': (0.641, 0.671)}
 ```
 
-</details>
+The boosted model of unit 4 passes: its largest gap between a bin's mean chance and its share of churners is 0.019, against 0.014 for the day-7 model in lesson DS4. The 300 default trees do not: where they say 0.163, 0.298 of the people churned, and their log-loss is 0.660 against 0.627. The guide says `CalibratedClassifierCV` fits a copy of the model on each training fold and a calibrator on its chances for the held-out fold, and averages the copies. Here that brings the log-loss to 0.641 and the largest gap to 0.048 (in a bin of 98 people), and the AUC stays at 0.671. Early stopping and small trees had already done this job for the tuned model. This is one validation part of one table; its 0.699 is not the test score of the verdict.
 
-*Why:* The boosted model of unit 4 passes: its largest gap between a bin's mean chance and its share of churners is 0.019 (0.385 against 0.366), against 0.014 for the day-7 model in lesson DS4, so a threshold can be read from its chances. The 300 default trees do not: where they say 0.163, 0.298 of the people churned, and where they say 0.821, 0.764 did. They are too sure at both ends, and their log-loss is 0.660 against 0.627. `CalibratedClassifierCV` fits a copy of the model on each training fold and a calibrator on that copy's chances for the held-out fold, then averages the copies; the guide says the isotonic method does as well as or better than the sigmoid with more than about 1,000 samples, and here there are 10,021. It brings the 300 trees' log-loss to 0.641 and their largest gap to 0.048 (in a bin of 98 people), and the AUC stays at 0.671. The better repair for these trees was units 1 to 4: early stopping and small trees gave chances that needed none. The 0.699 is a validation figure, not the test score of the verdict (0.688): the settings of unit 4 were chosen on folds that include the validation people.
+</details>
 
 <Aside type="tip" title="Remember">
 
@@ -481,6 +477,8 @@ The means are 0.3: 0.686, 0.1: 0.689, 0.03: 0.691, so the best rate is 0.03. The
 </Solution>
 
 </Exercise>
+
+This is Exercise 4, added after the others were numbered; Exercise 3 follows in Check yourself.
 
 <Exercise id="data-scientist-gradient-boosting-4">
 
