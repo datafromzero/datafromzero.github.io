@@ -58,10 +58,10 @@ Edges that cross communities, lowest combined degree first (peripheral nodes bri
 - `scripts/animations/concept-join.mjs` -mentions-> `scripts/make-animation.mjs` (C134 to C43, scripts/animations/concept-join.mjs:1)
 - `src/scripts/run-sql.ts` -mentions-> `src/scripts/sql-block.ts` (C218 to C79, src/scripts/run-sql.ts:2)
 - `src/layouts/HomeLayout.astro` -mentions-> `src/components/starlight/ThemeProvider.astro` (C200 to C195, src/layouts/HomeLayout.astro:39)
-- `M8` -mentions-> `D24` (C84 to C7, CLAUDE.md:73)
+- `M8` -mentions-> `D24` (C84 to C7, CLAUDE.md:76)
 - `DG5:5a-bottom-taskbar-every-page-spec-d31-d35` -mentions-> `D37` (C38 to C62, design/README.md:181)
-- `M6` -mentions-> `D26` (C2 to C80, CLAUDE.md:69)
-- `R7` -mentions-> `src/scripts/run-sql.ts` (C29 to C218, CLAUDE.md:39)
+- `M6` -mentions-> `D26` (C2 to C80, CLAUDE.md:72)
+- `R7` -mentions-> `src/scripts/run-sql.ts` (C29 to C218, CLAUDE.md:42)
 
 ## Decisions (SPEC §1)
 
@@ -157,9 +157,9 @@ term: id — file:line
 - dataset: `R:issues/88-working-with-ai-in-data-work-capability-map-failure-taxonomy#7-planted-error-exercises-on-the-caf-dataset-recommendation` — research/issues/88-working-with-ai-in-data-work-capability-map-failure-taxonomy.md:117
 - citation: `src/lib/citation.ts#Citation` — src/lib/citation.ts:21
 - consent: `src/components/project/Consent.astro` — src/components/project/Consent.astro:1
-- analytics: `R10` — CLAUDE.md:45
+- analytics: `R10` — CLAUDE.md:48
 - lighthouse: `scripts/lighthouse.mjs` — scripts/lighthouse.mjs:1
-- motion: `R6` — CLAUDE.md:28
+- motion: `R6` — CLAUDE.md:31
 - gsap: `pkg:gsap` — package.json:61
 - scroll: `src/styles/scroll-cues.css` — src/styles/scroll-cues.css:1
 - print: `src/styles/print.css` — src/styles/print.css:1
