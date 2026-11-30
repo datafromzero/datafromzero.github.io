@@ -5,9 +5,9 @@ Lookup: `node scripts/kb.mjs query <terms>` | `path <a> <b>` | `explain <id>`. I
 
 ## Summary
 
-- 1799 nodes, 2439 edges, 216 communities (696 isolated nodes).
+- 1799 nodes, 2440 edges, 216 communities (696 isolated nodes).
 - Nodes: agent 8, build plan 9, component 46, config 10, content 313, content-type 5, decision 69, dependency 26, design-section 15, doc 43, i18n 6, layout 1, module 34, npm-script 31, page 7, research-section 500, rule 11, script 209, skill 1, spec-section 25, starlight-component 6, style 9, symbol 401, template 2, token 12.
-- Edges: defines 401, imports 56, mentions 1230, overrides 6, references 33, runs 18, specified-by 4, uses 647, uses-token 39, validated-by 5.
+- Edges: defines 401, imports 56, mentions 1231, overrides 6, references 33, runs 18, specified-by 4, uses 647, uses-token 39, validated-by 5.
 
 ## God nodes (highest degree)
 
@@ -17,7 +17,7 @@ Lookup: `node scripts/kb.mjs query <terms>` | `path <a> <b>` | `explain <id>`. I
 | 2 | `src/components/content/Exercise.astro` | component | 215 | src/components/content/Exercise.astro:1 |
 | 3 | `D41` Lesson step-by-step figures | decision | 111 | SPEC.md:68 |
 | 4 | `src/components/content/OpenInColab.astro` | component | 87 | src/components/content/OpenInColab.astro:1 |
-| 5 | `.claude/HANDOFF.md` | doc | 78 | .claude/HANDOFF.md:1 |
+| 5 | `.claude/HANDOFF.md` | doc | 79 | .claude/HANDOFF.md:1 |
 | 6 | `src/components/content/RunSQL.astro` | component | 73 | src/components/content/RunSQL.astro:1 |
 | 7 | `src/components/content/Term.astro` | component | 65 | src/components/content/Term.astro:1 |
 | 8 | `astro.config.mjs` | config | 50 | astro.config.mjs:1 |
