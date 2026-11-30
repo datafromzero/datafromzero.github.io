@@ -6,7 +6,7 @@ description: Decide when fine-tuning beats prompting or retrieval, and read one 
 stage: ml-engineer
 order: 110
 level: intermediate
-duration: 80
+duration: 90
 objectives:
   - Compare prompting, retrieval and fine-tuning on cost, data needed and failure modes
   - 'Read one LoRA run: its configuration, its loss curve and its evaluation'
@@ -17,7 +17,7 @@ prerequisites:
   - ml-engineer-llm-apis-and-structured-output
   - ml-engineer-rag-retrieval-pipeline
 notebook: notebooks/ml-engineer/ml-engineer-fine-tuning-or-not.ipynb
-reviewed: 2026-11-26
+reviewed: 2026-11-30
 sources:
   - title: 'Hugging Face PEFT documentation: LoRA, conceptual guide (accessed 2026-11-25)'
     url: https://huggingface.co/docs/peft/main/en/conceptual_guides/lora
@@ -25,6 +25,14 @@ sources:
     url: https://arxiv.org/abs/2106.09685
   - title: 'Model card: ibm-granite/granite-4.0-1b (accessed 2026-11-26)'
     url: https://huggingface.co/ibm-granite/granite-4.0-1b
+  - title: 'Model card: ibm-granite/granite-4.0-350m-base (accessed 2026-11-30)'
+    url: https://huggingface.co/ibm-granite/granite-4.0-350m-base
+  - title: 'Model card: ibm-granite/granite-4.0-350m (accessed 2026-11-30)'
+    url: https://huggingface.co/ibm-granite/granite-4.0-350m
+  - title: 'Ouyang et al. (OpenAI), Training language models to follow instructions with human feedback, 2022, the paper (accessed 2026-11-30)'
+    url: https://arxiv.org/abs/2203.02155
+  - title: 'Rafailov et al. (Stanford), Direct Preference Optimization: Your Language Model is Secretly a Reward Model, 2023, the paper (accessed 2026-11-30)'
+    url: https://arxiv.org/abs/2305.18290
   - title: 'OpenAI: Optimizing LLM accuracy (accessed 2026-11-25)'
     url: https://developers.openai.com/api/docs/guides/optimizing-llm-accuracy
 status: published
@@ -121,7 +129,7 @@ Where each approach acts: the words of the request, the text it carries, or the 
 
 ## Learn by doing
 
-About 80 minutes, 5 units: a prompt and its cost, retrieved text, a LoRA adapter and its training, what the adapter is, the bill. No key is needed. The setup cells loaded `granite-4.0-1b`, a model made by IBM (Apache 2.0, downloaded without an account), with the `chat` function of lesson MLE8, the encoder of lesson MLE9, 96 questions to train on (`TRAIN`, written for this lesson), 16 to watch the loss (`DEV`, the questions of lesson MLE9) and 32 for the test (`TEST`: the 16 golden questions of lesson MLE10 and 16 new ones). Each approach is scored once on `TEST`, and nothing is chosen on it. On the run shown (two CPU threads, no GPU, not timed on Colab) unit 1 took 121 seconds, unit 2 282 and the training cell of unit 3 621 (the loop itself 611): start it, then read on. The process peaked at about 12 GB (gigabytes) of memory through the training cell, because the model loads as 32-bit numbers; that was measured on this machine, and the notebook was not tried on Colab, whose FAQ (its page of frequently asked questions) gives no memory figure for its free version.
+About 90 minutes, 5 units: a prompt and its cost, retrieved text, a LoRA adapter and its training, what the adapter is, the bill. No key is needed. The setup cells loaded `granite-4.0-1b`, a model made by IBM (Apache 2.0, downloaded without an account), with the `chat` function of lesson MLE8, the encoder of lesson MLE9, 96 questions to train on (`TRAIN`, written for this lesson), 16 to watch the loss (`DEV`, the questions of lesson MLE9) and 32 for the test (`TEST`: the 16 golden questions of lesson MLE10 and 16 new ones). Each approach is scored once on `TEST`, and nothing is chosen on it. On the run shown (two CPU threads, no GPU, not timed on Colab) unit 1 took 121 seconds, unit 2 282 and the training cell of unit 3 621 (the loop itself 611): start it, then read on. The reading of unit 4 has one more cell, which loads two small models one after the other and took 14 seconds. The process peaked at about 12 GB (gigabytes) of memory through the training cell, because the model loads as 32-bit numbers; that was measured on this machine, and the notebook was not tried on Colab, whose FAQ (its page of frequently asked questions) gives no memory figure for its free version.
 
 <OpenInColab />
 
@@ -384,6 +392,56 @@ print(repr(chat(question, max_new_tokens=40)["text"]))                       # t
 </details>
 
 *Why:* The adapter file holds 17.1 MB, next to a model that downloads at about 3.3 GB. With the adapter off, the model answers in a sentence. With it on, the same sentence arrives inside a JSON object, the shape it was trained for, under a key (`sentence`) that none of the 96 training replies has: on this one request, the habit of replying in JSON has spread to a question outside its task.
+
+#### Reading: where the checkpoint you tune comes from
+
+The adapter of unit 3 changed a model that someone else had already trained in several steps. Knowing the steps tells you which checkpoint to download, and why a model labeled "base" can answer a question with nothing. This part is reading only, about 8 minutes, and nothing later depends on it.
+
+1. **Pre-training.** The model reads a very large amount of text and learns to guess the next token, the choice that [*Calling LLM APIs and getting structured output*](/ml-engineer/llm-apis-and-structured-output/#2-temperature) (MLE8) sampled from. IBM's card for the base Granite 350M says it was trained from scratch on about 15 trillion tokens and has not undergone any safety alignment. The result is a *base checkpoint*, a model that continues text.
+2. **Instruction tuning.** The model is trained further on pairs of a request and a good answer: the training of unit 3, a request in and a reply out. The 2022 paper that made the recipe known, by Ouyang et al. at OpenAI (InstructGPT), began with answers that labelers wrote, about 13,000 prompts in its first set against the 96 of unit 3. The result is an *instruct checkpoint*. IBM's card says Granite 350M is "finetuned from" the base one, with supervised fine-tuning among other techniques.
+3. **Preference tuning.** Now the answers are compared, not given. For one prompt a rater sees two answers and says which is better; the rater is a person, or a model that rates answers (the DPO paper writes of reinforcement learning from human or AI feedback). The model is then trained to make the preferred kind of answer likelier. InstructGPT did it in two parts: a reward model learned from labelers' rankings of answers, then reinforcement learning to raise that reward. Direct Preference Optimization (DPO), by Rafailov et al. at Stanford in 2023, trains on the same pairs of a preferred and a rejected answer with "a simple classification loss": the paper says it bypasses fitting an explicit reward and performing reinforcement learning, and reports that it matched or improved response quality in summarization and one-turn dialogue while being substantially simpler to implement and train. IBM's card names reinforcement learning among the techniques of the instruct model and does not say which preference method.
+
+**One real pair.** The cell loads both checkpoints of Granite 350M, one at a time. It gives the base one the question as it is, then the question inside the start of a document, and asks the instruct one through its chat template. All three decode greedily, 40 tokens at most.
+
+```python
+import gc
+
+QUESTION = "In one sentence, what does COALESCE do in SQL?"                               # the question of unit 4
+FAQ = "SQL FAQ\n\nQ: " + QUESTION + "\nA:"                                               # the start of a document in which an answer comes next
+BASE = ("ibm-granite/granite-4.0-350m-base", "a50b46cef21c8a86b15f0496cb794487a78a910b")
+INSTRUCT = ("ibm-granite/granite-4.0-350m", "bd8a1497065c0d6ba1ef19af6b0d2b14bacf71c2")   # the instruct checkpoint made from the base
+for (name, revision), prompts in [(BASE, [QUESTION, FAQ]), (INSTRUCT, [None])]:
+    pair_tok = AutoTokenizer.from_pretrained(name, revision=revision)
+    pair_model = AutoModelForCausalLM.from_pretrained(name, revision=revision, dtype=torch.float32).to(DEVICE).eval()
+    for text in prompts:
+        if text is None:                                                                 # an instruct checkpoint is asked through its chat template
+            ids = pair_tok.apply_chat_template([{"role": "user", "content": QUESTION}], add_generation_prompt=True, return_tensors="pt", return_dict=True)["input_ids"]
+        else:                                                                            # a base checkpoint gets text to continue
+            ids = pair_tok(text, return_tensors="pt")["input_ids"]
+        ids = ids.to(DEVICE)
+        with torch.no_grad():
+            out = pair_model.generate(input_ids=ids, attention_mask=torch.ones_like(ids), max_new_tokens=40, do_sample=False, repetition_penalty=1.0)
+        print(name.split("/")[1], "chat template" if text is None else repr(text[:12]), repr(pair_tok.decode(out[0][ids.shape[1]:], skip_special_tokens=False)))
+    del pair_model
+    gc.collect()
+```
+
+```text
+granite-4.0-350m-base 'In one sente' '<|end_of_text|>'
+granite-4.0-350m-base 'SQL FAQ\n\nQ: ' ' COALESCE is a function in SQL that returns the first non-null value in a list of values.\n\nQ: What is the syntax of COALESCE in SQL?\nA: The syntax of CO'
+granite-4.0-350m chat template 'COALESCE in SQL is a function that returns the first non-null value from a set of expressions, allowing for handling NULL values in a way that avoids NULLs in the result.<|end_of_text|>'
+```
+
+The first line is the base checkpoint given the question as it is: its first token is the end marker, so it wrote nothing. The second line gives it the start of a FAQ. It answers in the style of the document and then goes on to write the next question of the FAQ, until the limit of 40 tokens cuts it in the middle of a word: nothing told it to stop. The third line is the instruct checkpoint asked through its chat template: one sentence, then the end marker. This is one question and one greedy run of a small model, and its sentence is not the one the 1B model gave in unit 4. The reading: a base model continues the text before it, so what it writes depends on how that text begins, and an instruct model was trained on requests and answers, so a request in the form of its template is the start that makes an answer the likeliest continuation. That reading is ours, from this run; the InstructGPT paper opens with the problem it answers, that making a language model bigger does not by itself make it follow what a user wants.
+
+**Why preference tuning is not a first-job tool.**
+
+- *It needs another kind of data.* Not one right reply to a request, but two replies to the same prompt and a judgment that one is better. InstructGPT hired about 40 contractors, and its reward-model set held about 33,000 prompts with labeler rankings.
+- *It moves taste, not facts.* It makes one kind of answer likelier than another, so it suits a failure that a rater can see by comparing two answers, such as tone or when to refuse. A missing fact is a job for retrieval (unit 2) and a missing format for an adapter (unit 3). This is our reasoning, not a result of this lesson's runs.
+- *It can cost what the model did well.* The InstructGPT paper reports performance regressions on certain public benchmarks, notably SQuAD, DROP, HellaSwag and a French to English translation task, compared with GPT-3, calls it an "alignment tax", and reduces it by mixing in updates that raise the likelihood of the pre-training text.
+- *The cheaper rungs are not used up.* Take the instruct checkpoint, prompt it, give it text, tune an adapter on requests and replies (units 1 to 3).
+
+So take an instruct checkpoint for anything that answers requests, a base one only when you will tune it yourself or want a text continued, and think of preference tuning when you can write down what "better" means, a rater can apply it to pairs, and a prompt, retrieval and an adapter have not fixed the failure.
 
 ### 5. The bill
 

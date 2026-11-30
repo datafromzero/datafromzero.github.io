@@ -6,7 +6,7 @@ description: Send a request to a language model, control temperature, require JS
 stage: ml-engineer
 order: 80
 level: advanced
-duration: 65
+duration: 70
 objectives:
   - Send a request and read the response and token counts
   - Require and validate structured JSON output
@@ -18,16 +18,20 @@ prerequisites:
   - core-ai-literacy-rag-and-agents
   - python-apis-and-web-data
 notebook: notebooks/ml-engineer/ml-engineer-llm-apis-and-structured-output.ipynb
-reviewed: 2026-11-26
+reviewed: 2026-11-30
 sources:
   - title: 'Model card: ibm-granite/granite-4.0-1b (accessed 2026-11-26)'
     url: https://huggingface.co/ibm-granite/granite-4.0-1b
   - title: 'granite-4.0-1b: generation_config.json at the pinned revision (accessed 2026-11-26)'
     url: https://huggingface.co/ibm-granite/granite-4.0-1b/raw/6a7381ba1f54d684ff508d991aeb7dc580157103/generation_config.json
-  - title: 'Hugging Face documentation: Text generation, generation parameters (accessed 2026-11-25)'
+  - title: 'Hugging Face documentation: Text generation, generation parameters (accessed 2026-11-30)'
     url: https://huggingface.co/docs/transformers/main_classes/text_generation
-  - title: 'Hugging Face documentation: Generation strategies (accessed 2026-11-25)'
+  - title: 'Hugging Face documentation: Generation strategies (accessed 2026-11-30)'
     url: https://huggingface.co/docs/transformers/generation_strategies
+  - title: 'Holtzman et al., The Curious Case of Neural Text Degeneration (nucleus sampling), abstract (accessed 2026-11-30)'
+    url: https://arxiv.org/abs/1904.09751
+  - title: 'Model card: ibm-granite/granite-4.0-350m (accessed 2026-11-30)'
+    url: https://huggingface.co/ibm-granite/granite-4.0-350m
   - title: 'Pydantic documentation: JSON, parsing with model_validate_json (accessed 2026-11-25)'
     url: https://pydantic.dev/docs/validation/latest/concepts/json/
   - title: 'Pydantic documentation: Validation errors, error types (accessed 2026-11-25)'
@@ -86,7 +90,7 @@ A request to a model is messages and settings out, text and token counts back, a
 
 ## Learn by doing
 
-About 65 minutes, 4 new ideas: a request with its token counts, temperature, validated JSON, a prompt as code with a budget. No key is needed: the model runs in the notebook. The setup cells loaded `granite-4.0-1b`, a small open model made by IBM (Apache 2.0, downloaded without an account), defined `chat`, the one function that sends a request and returns the reply with its prompt tokens, completion tokens and seconds, and listed the 16 questions with their lessons. The cell of unit 3 asks the model 32 questions and five more for the retries, and the cell of unit 4 asks 16 more: about 8 minutes and about 1.5 minutes on two CPU threads (not timed on Colab).
+About 70 minutes, 4 new ideas: a request with its token counts, temperature, validated JSON, a prompt as code with a budget. No key is needed: the model runs in the notebook. The setup cells loaded `granite-4.0-1b`, a small open model made by IBM (Apache 2.0, downloaded without an account), defined `chat`, the one function that sends a request and returns the reply with its prompt tokens, completion tokens and seconds, and listed the 16 questions with their lessons. The cell of unit 3 asks the model 32 questions and five more for the retries, and the cell of unit 4 asks 16 more: about 8 minutes and about 1.5 minutes on two CPU threads (not timed on Colab). The optional box of unit 2 loads a second, smaller model and took 173 seconds on the same threads.
 
 <OpenInColab />
 
@@ -147,6 +151,61 @@ for temperature in [0.0, 1.0]:
 </details>
 
 *Why:* The columns are the temperature, the number of different replies, and the five replies. At 0 all five are the same name; at 1.0 the five seeds gave five different names. The temperature did not change what the model knows, only how much its choice varies. Use 0 when code or a test depends on the reply being the same next time, and a higher value only when variety is the point.
+
+<details>
+<summary>Why it works (optional, for the curious)</summary>
+
+The model gives every token a chance, and sampling draws one. Two settings cut the tail first. *Top-k* keeps the k likeliest tokens. *Top-p*, nucleus sampling (Holtzman et al.), keeps the smallest set of likeliest tokens whose chances add up to p; the abstract calls it truncating "the less reliable tail". Unset, the library's top-k is 50, so `chat` passes `top_k=0` and `top_p=1.0`: no cut.
+
+The cell uses `granite-4.0-350m`, a smaller model of the same family, so its counts are its own. It sends the request of unit 2: seeds 0 to 29, temperature 1.0, at most 12 new tokens.
+
+```python
+SMALL, SMALL_REVISION = "ibm-granite/granite-4.0-350m", "bd8a1497065c0d6ba1ef19af6b0d2b14bacf71c2"      # the 350 million-number model of the same family: fast enough for 150 requests
+small_tok = AutoTokenizer.from_pretrained(SMALL, revision=SMALL_REVISION)
+small = AutoModelForCausalLM.from_pretrained(SMALL, revision=SMALL_REVISION, dtype=torch.float32).to(DEVICE).eval()
+ids = small_tok.apply_chat_template(request, add_generation_prompt=True, return_tensors="pt", return_dict=True)["input_ids"].to(DEVICE)    # the cafe-name request of unit 2
+
+
+def sample(seed, max_new_tokens=12, stop=None, **cut):
+    """One sampled reply at temperature 1.0: its text, its tokens, and whether it was cut off (the limit came before the end marker)."""
+    settings = {"do_sample": True, "temperature": 1.0, "top_k": 0, "top_p": 1.0, "repetition_penalty": 1.0, **cut}
+    if stop:
+        settings.update(stop_strings=stop, tokenizer=small_tok)
+    torch.manual_seed(seed)
+    with torch.no_grad():
+        out = small.generate(input_ids=ids, attention_mask=torch.ones_like(ids), max_new_tokens=max_new_tokens, **settings)
+    new = out[0][ids.shape[1]:].tolist()
+    return small_tok.decode(new, skip_special_tokens=True).strip(), len(new), small_tok.eos_token_id not in new and len(new) == max_new_tokens
+
+
+with torch.no_grad():
+    probs = torch.softmax(small(input_ids=ids).logits[0, -1], dim=-1)                  # the model's chances for the first token
+top = probs.sort(descending=True).values.cumsum(0)
+print(probs.numel(), round(float(top[4]), 3), int((top < 0.9).sum()) + 1)              # tokens, chance held by the 5 likeliest, tokens top_p 0.9 keeps
+for setting, cut in {"no cut": {}, "top_p 0.9": {"top_p": 0.9}, "top_k 5": {"top_k": 5}, "top_p 0.5": {"top_p": 0.5}}.items():
+    rows = [sample(seed, **cut) for seed in range(30)]                                  # the same 30 seeds for every setting
+    print(setting, len({text for text, _, _ in rows}), sum(cut_off for *_, cut_off in rows))
+for limit, stop in [(12, None), (100, None), (100, ["\n"])]:
+    rows = [sample(seed, max_new_tokens=limit, stop=stop) for seed in range(30)]
+    print(limit, stop, sum(tokens for _, tokens, _ in rows), sum(cut_off for *_, cut_off in rows))
+```
+
+```text
+100352 0.452 293
+no cut 28 2
+top_p 0.9 28 2
+top_k 5 15 2
+top_p 0.5 13 4
+12 None 142 2
+100 None 160 0
+100 ['\n'] 160 0
+```
+
+The first line gives the vocabulary, the chance of the 5 likeliest first tokens and how many first tokens top-p 0.9 keeps. Then, per setting: different replies of 30, replies cut off. Top-p 0.9 left 28, as with no cut: the chances are spread out. Top-k 5 and top-p 0.5 cut harder, to 15 and 13. A cut changed variety, not length.
+
+The last three lines change only the limit: tokens written (end marker included) and replies cut off. Limit 12 cut 2 replies, one before its name; limit 100 cut none and wrote 160 tokens against 142. A stop string, here a newline, ends a reply when it appears; it never did. Beam search, which keeps several candidate replies, suits tasks tied to an input, says the Hugging Face documentation.
+
+</details>
 
 ### 3. Ask for JSON, then check it
 

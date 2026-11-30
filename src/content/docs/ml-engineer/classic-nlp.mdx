@@ -6,7 +6,7 @@ description: Build a TF-IDF text classifier, extract named entities and find top
 stage: ml-engineer
 order: 230
 level: advanced
-duration: 85
+duration: 90
 objectives:
   - Compute TF-IDF by hand, check it against scikit-learn and read what a linear text classifier learns
   - Extract named entities with a small spaCy model and score them against a list a reader wrote first
@@ -16,7 +16,7 @@ prerequisites:
   - ml-engineer-text-embeddings-and-transformers
   - data-scientist-logistic-regression-in-practice
 notebook: notebooks/ml-engineer/ml-engineer-classic-nlp.ipynb
-reviewed: 2026-11-29
+reviewed: 2026-11-30
 sources:
   - title: 'scikit-learn documentation: Text feature extraction, TF-IDF term weighting (accessed 2026-11-28)'
     url: https://scikit-learn.org/stable/modules/feature_extraction.html#text-feature-extraction
@@ -24,6 +24,12 @@ sources:
     url: https://scikit-learn.org/stable/modules/generated/sklearn.decomposition.NMF.html
   - title: 'spaCy documentation: Linguistic features, Named Entity Recognition 101 (accessed 2026-11-28)'
     url: https://spacy.io/usage/linguistic-features#named-entities
+  - title: 'spaCy documentation: Linguistic features, the lemma attribute and the rule-based lemmatizer (accessed 2026-11-30)'
+    url: https://spacy.io/usage/linguistic-features
+  - title: 'scikit-learn documentation: sklearn.feature_extraction.text.TfidfVectorizer, the stop_words parameter (accessed 2026-11-30)'
+    url: https://scikit-learn.org/stable/modules/generated/sklearn.feature_extraction.text.TfidfVectorizer.html
+  - title: 'scikit-learn documentation: sklearn.metrics.f1_score, the average parameter, micro and macro (accessed 2026-11-30)'
+    url: https://scikit-learn.org/stable/modules/generated/sklearn.metrics.f1_score.html
   - title: 'spaCy documentation: English trained pipelines, en_core_web_sm (accessed 2026-11-28)'
     url: https://spacy.io/models/en
 status: published
@@ -77,7 +83,7 @@ Classic text tools turn words into counts and counts into things you can read, w
 
 ## Learn by doing
 
-About 85 minutes, 4 new ideas: TF-IDF weights, a classifier read through its weights, entities scored against a reader's list, topics. The setup cells read the corpus of lesson MLE7 (eight SQL lessons, 220 paragraphs, 7,548 words; if a download stops with a message about 429, too many requests, wait a minute and run the cell again; a clone of the repository can be used instead, and its copy of the lessons may differ slightly from the tag), its 16 questions and its split (165 and 55 paragraphs, seed 2026), and load the small English pipeline `en_core_web_sm` of spaCy. Everything runs on two CPU threads, the size of a free Colab CPU, and no cell takes more than about 10 seconds once the models are downloaded.
+About 90 minutes, 4 new ideas: TF-IDF weights, a classifier read through its weights, entities scored against a reader's list, topics. The setup cells read the corpus of lesson MLE7 (eight SQL lessons, 220 paragraphs, 7,548 words; if a download stops with a message about 429, too many requests, wait a minute and run the cell again; a clone of the repository can be used instead, and its copy of the lessons may differ slightly from the tag), its 16 questions and its split (165 and 55 paragraphs, seed 2026), and load the small English pipeline `en_core_web_sm` of spaCy. Everything runs on two CPU threads, the size of a free Colab CPU, and no cell takes more than about 10 seconds once the models are downloaded.
 
 <OpenInColab />
 
@@ -237,6 +243,64 @@ encoder 384 numbers for each paragraph, 0.013 seconds to fit the head
 </details>
 
 *Why:* The first line is the seconds TF-IDF took to learn its vocabulary and turn the 165 training and 55 held-out paragraphs into numbers (0.016), the seconds the encoder took for the same paragraphs (2.02) and their ratio, 123 in this run: roughly a hundred times. The next two lines are the seconds to fit the logistic regression: 0.205 for the 4,284 TF-IDF columns and 0.013 for the encoder's 384, so the head is the part where the encoder is cheaper. Added up, the baseline takes about 0.22 seconds and the encoder about 2.03, several times as long, and the encoder also needs a download of about 90 MB. Seconds depend on the machine and on what else it is doing: the grid-search cell of unit 2 took 13 seconds in a run where the libraries could use every core of a busy machine and 2 seconds once the notebook limited them to two threads, the size of a free Colab CPU (both recorded runs are in the review file), so the notebook limits the threads and times a few runs. The baseline gave 0.691 and the encoder 0.691 in lesson MLE7, so for naming the lesson of a paragraph the classic method gives the same score for a fraction of the time. A score alone would have hidden that.
+
+<details>
+<summary>Why it works (optional, for the curious)</summary>
+
+**Measure a cleaning step before you trust it.** Two common steps are to remove *stop words*, the very common words (scikit-learn's English list holds 318), and to replace each word by its *lemma*, "The base form of the word." on spaCy's page: `is` becomes `be`. The cell reruns this unit's baseline on four versions of the text, and counts the paragraphs each change fixes and breaks.
+
+```python
+from scipy.stats import binomtest
+from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS
+from sklearn.metrics import f1_score
+from sklearn.pipeline import make_pipeline
+
+nlp_light = spacy.load("en_core_web_sm", disable=["parser", "ner"])           # tagger, attribute ruler and lemmatizer only: the lemmatizer needs the tags
+lemma_of = {text: " ".join(token.lemma_ for token in doc) for text, doc in zip(texts, nlp_light.pipe(texts, batch_size=32))}   # each paragraph with every word replaced by its lemma
+print(len(ENGLISH_STOP_WORDS), [word for word in ["not", "no", "before", "after", "every", "only"] if word in ENGLISH_STOP_WORDS])
+
+
+def run_variant(fit_text, fit_lesson, score_text, stop_words=None, lemmas=False):
+    """Fit the baseline of this unit (words and pairs, sublinear counts, C by 5-fold cross-validation) on one version of the text and guess the lesson of score_text."""
+    swap = (lambda items: [lemma_of[item] for item in items]) if lemmas else (lambda items: items)
+    pipe = make_pipeline(TfidfVectorizer(sublinear_tf=True, ngram_range=(1, 2), stop_words=stop_words), LogisticRegression(max_iter=3000))
+    search = GridSearchCV(pipe, {"logisticregression__C": [1, 10, 100]}, cv=5).fit(swap(fit_text), fit_lesson)      # the vectorizer is refit inside each fold
+    return search, search.predict(swap(score_text))
+
+
+VARIANTS = {"baseline": {}, "no stop words": dict(stop_words="english"), "lemmas": dict(lemmas=True), "lemmas, no stop words": dict(stop_words="english", lemmas=True)}
+gold_test = np.array(test_lesson)
+print(sorted(Counter(test_lesson).values()), "held-out paragraphs for each of the 8 lessons")
+guesses = {}
+for name, settings in VARIANTS.items():
+    search, guess = run_variant(train_text, train_lesson, test_text, **settings)
+    guesses[name] = guess
+    print(f"{name:22} terms {len(search.best_estimator_[0].vocabulary_):5d}  C {search.best_params_['logisticregression__C']:3d}  cross-validation {search.best_score_:.3f}  held-out {np.mean(guess == gold_test):.3f}"
+          f"  macro F1 {f1_score(gold_test, guess, average='macro'):.3f}  micro F1 {f1_score(gold_test, guess, average='micro'):.3f}")
+right_base = guesses["baseline"] == gold_test
+for name in list(VARIANTS)[1:]:
+    right_new = guesses[name] == gold_test
+    gained, lost = int((right_new & ~right_base).sum()), int((~right_new & right_base).sum())     # paragraphs the change fixed, and paragraphs it broke
+    print(f"{name:22} gained {gained}, lost {lost}, exact sign test p = {binomtest(gained, gained + lost, 0.5).pvalue:.2f}")
+```
+
+```text
+318 ['not', 'no', 'before', 'after', 'every', 'only']
+[6, 6, 7, 7, 7, 7, 7, 8] held-out paragraphs for each of the 8 lessons
+baseline               terms  4284  C  10  cross-validation 0.709  held-out 0.691  macro F1 0.688  micro F1 0.691
+no stop words          terms  2726  C 100  cross-validation 0.770  held-out 0.764  macro F1 0.754  micro F1 0.764
+lemmas                 terms  3968  C  10  cross-validation 0.691  held-out 0.727  macro F1 0.718  micro F1 0.727
+lemmas, no stop words  terms  2379  C  10  cross-validation 0.788  held-out 0.764  macro F1 0.755  micro F1 0.764
+no stop words          gained 5, lost 1, exact sign test p = 0.22
+lemmas                 gained 2, lost 0, exact sign test p = 0.50
+lemmas, no stop words  gained 5, lost 1, exact sign test p = 0.22
+```
+
+Removing stop words cuts the terms from 4,284 to 2,726 and lifts the held-out score from 0.691 to 0.764: 5 paragraphs fixed, 1 broken, exact sign test p = 0.22. One paragraph is 0.018, so this split cannot tell the change from luck. Cross-validation agrees for stop words (0.709 to 0.770) but not for lemmas alone (0.709 to 0.691). An optional notebook cell runs twenty other splits: the baseline's median is 0.727, so this split is its low end; stop words were better on 16 and worse on 1, lemmas better on 13 and worse on 7. The list holds `not` and `before`, so only a held-out count says whether a step helps a task.
+
+*Micro* averaging pools all right and wrong answers: with one lesson for each paragraph its F1 equals the accuracy. *Macro* averaging scores each of the 8 lessons alone and takes the plain mean, so a small lesson counts as much as a big one (scikit-learn: it does not take label imbalance into account). Each lesson has 6 to 8 held-out paragraphs here, so 0.688 and 0.691 stay close.
+
+</details>
 
 ### 3. Named entities, checked against the text
 

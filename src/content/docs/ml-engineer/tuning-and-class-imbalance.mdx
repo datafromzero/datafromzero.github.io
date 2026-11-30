@@ -6,11 +6,12 @@ description: Search settings with cross-validation, handle rare positive classes
 stage: ml-engineer
 order: 40
 level: advanced
-duration: 55
+duration: 65
 objectives:
   - Run a grid or random search with cross-validation
   - Keep a final test set untouched
   - Apply class weights or resampling and compare them with a threshold change
+  - Read a precision-recall curve and a ROC curve for a rare outcome
   - Report the tuned result next to the baseline
 prerequisites:
   - ml-engineer-sklearn-pipelines-and-column-transformers
@@ -18,12 +19,22 @@ prerequisites:
 datasets:
   - app-events
 notebook: notebooks/ml-engineer/ml-engineer-tuning-and-class-imbalance.ipynb
-reviewed: 2026-11-25
+reviewed: 2026-11-30
 sources:
   - title: 'scikit-learn documentation: Tuning the hyper-parameters of an estimator (accessed 2026-11-25)'
     url: https://scikit-learn.org/stable/modules/grid_search.html
   - title: 'scikit-learn documentation: Metrics and scoring, average precision (accessed 2026-11-25)'
     url: https://scikit-learn.org/stable/modules/model_evaluation.html
+  - title: 'scikit-learn documentation: Probability calibration, calibration curves and CalibratedClassifierCV (accessed 2026-11-30)'
+    url: https://scikit-learn.org/stable/modules/calibration.html
+  - title: 'scikit-learn documentation: CalibratedClassifierCV, the cv, ensemble and method arguments (accessed 2026-11-30)'
+    url: https://scikit-learn.org/stable/modules/generated/sklearn.calibration.CalibratedClassifierCV.html
+  - title: 'scikit-learn documentation: precision_recall_curve (accessed 2026-11-30)'
+    url: https://scikit-learn.org/stable/modules/generated/sklearn.metrics.precision_recall_curve.html
+  - title: 'scikit-learn documentation: roc_curve (accessed 2026-11-30)'
+    url: https://scikit-learn.org/stable/modules/generated/sklearn.metrics.roc_curve.html
+  - title: 'scikit-learn example: Precision-Recall, useful when the classes are very imbalanced (accessed 2026-11-30)'
+    url: https://scikit-learn.org/stable/auto_examples/model_selection/plot_precision_recall.html
 status: published
 ---
 
@@ -36,13 +47,13 @@ The retention team can contact a few people each week and wants the ones most li
 | stayed | 8,120 | 89.8% |
 | churned | 924 | 10.2% |
 
-By the end you can search settings with the same folds, report a tuned result against its baseline on a test part scored once, compare weights with a cut, and resample without leaking.
+By the end you can search settings with the same folds, report a tuned result against its baseline on a test part scored once, compare weights with a cut on a precision-recall curve and a ROC curve, and resample without leaking.
 
 <Aside type="note" title="You already know this">
 
 **Match.** In [*Overfitting and cross-validation*](/data-scientist/cross-validation-and-overfitting/) (DS5) a tree was tuned over 56 settings and the best cross-validated score was higher than its test score. A search here is the same loop, run for you.
 
-**Diverge.** There the classes were close to even. When one is rare, accuracy and ROC AUC hide what the team cares about, and a new set of choices appears: the metric, the cut and the rows.
+**Diverge.** There the classes were close to even. When one is rare, accuracy and <Term id="glossary-auc">ROC AUC</Term> hide what the team cares about, and a new set of choices appears: the metric, the cut and the rows.
 
 </Aside>
 
@@ -74,7 +85,7 @@ Tuning is a loop of fit and score over settings on the same folds: the best scor
 
 ## Learn by doing
 
-About 55 minutes, 4 new ideas: a search, a baseline and a test part, weights against a cut, resampling inside the folds. The setup cells built the table of lesson DS3, the rare sample of the question and its split (6,783 training and 2,261 test people), and a `build(model)` function that puts one-hot text columns and scaled numbers in front of any model, as in lesson MLE1.
+About 65 minutes, 4 new ideas: a search, a baseline and a test part, weights against a cut, resampling inside the folds. The setup cells built the table of lesson DS3, the rare sample of the question and its split (6,783 training and 2,261 test people), and a `build(model)` function that puts one-hot text columns and scaled numbers in front of any model, as in lesson MLE1.
 
 <OpenInColab />
 
@@ -284,36 +295,151 @@ balanced 0.566 0.16
 
 *Why:* Each line prints recall and precision. The plain model flags nobody at 0.5, so its recall and precision are both 0.0: no person has a chance of churning that high when 10 in 100 do. The balanced model catches 56.6 percent of the churners, with a precision of 0.16. The plain model with its cut moved to 0.104 catches the same 56.6 percent with a precision of 0.167: about the same. Weights and a moved cut are two routes to one trade, recall for precision; the cut is the one you can change after the fit, and the team's capacity decides where to stand.
 
-The two routes to the same trade:
+Weights and a moved cut stand at almost one spot of one curve. A *precision-recall curve* plots precision against recall for every cut, from "flag nobody" to "flag everybody". A *ROC curve* plots the recall (there called the true positive rate) against the *false positive rate*, the share of the people who stayed that get flagged. Each curve belongs to one model's ranking of the people; a cut picks a point on it.
+
+**Try it:** take the curves of the plain model on the validation part and read where the two routes above stand on them.
+
+```python
+precision, recall, _ = precision_recall_curve(y_val, chances["plain"])         # one point for each cut of the plain model
+fpr, tpr, _ = roc_curve(y_val, chances["plain"])
+stayed = (y_val == 0).to_numpy()
+for label, p, c in (("balanced, cut 0.5", chances["balanced"], 0.5), ("plain, cut 0.104", chances["plain"], cut)):
+    flagged = p >= c
+    print(label, round(float(recall_score(y_val, flagged)), 3), round(float(precision_score(y_val, flagged)), 3), round(float(flagged[stayed].mean()), 3), int(flagged.sum()))
+print(len(y_val), int(y_val.sum()))
+for label in ("plain", "balanced"):                                              # ROC AUC and average precision of each model on these people
+    print(label, round(float(roc_auc_score(y_val, chances[label])), 3), round(float(average_precision_score(y_val, chances[label])), 3))
+```
+
+**Predict:** Both routes catch 56.6 percent of the churners. On the curves of the plain model, will the balanced model at 0.5 and the plain model at 0.104 stand far apart or nearly on one spot?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+balanced, cut 0.5 0.566 0.16 0.337 612
+plain, cut 0.104 0.566 0.167 0.322 588
+1696 173
+plain 0.686 0.21
+balanced 0.682 0.209
+```
+
+</details>
+
+*Why:* Each of the first two lines gives the recall, the precision, the false positive rate and the number of people flagged; the third line is the validation people and the churners among them, and the last two are each model's ROC AUC and average precision. The two points differ by 0.007 in precision and 0.015 in false positive rate, so they are almost one spot, and the curve of the plain model stands for both. Weights change the scale of the chances far more than the order of the people: the ROC AUC is 0.686 for the plain model and 0.682 for the balanced one, and the average precision 0.210 and 0.209.
+
+The figure shows what one number hides. The ROC curve bows above the diagonal, and the plain model's cut of 0.104 flags 32.2 percent of the people who stayed to catch 56.6 percent of the churners, which reads as a fair catch. The precision-recall curve shows what it costs: of the 588 flagged, 98 churned (precision 0.167, 1.6 times the flat guess of 0.102) and 490 did not. The 1,523 people who stayed outnumber the 173 churners about nine to one, so a modest false positive rate is still many people. For a rare outcome read the precision-recall curve first; scikit-learn's page calls it a useful measure when the classes are very imbalanced.
+
+The curves of the plain model, with the two routes marked:
 
 <figure>
-<svg viewBox="0 0 360 221" width="360" role="img" aria-labelledby="mle4-routes-t mle4-routes-d">
-<title id="mle4-routes-t">Recall and precision of the plain model at 0.5, the balanced model at 0.5 and the plain model with its cut moved to 0.104</title>
-<desc id="mle4-routes-d">Three groups of two bars on a scale from 0 to 1, recall in blue and precision in green. The plain model with the cut at 0.5 flags nobody, so recall and precision are 0.0. The balanced model at the cut 0.5 has a recall of 0.566 and a precision of 0.16. The plain model with its cut moved to 0.104 has the same recall, 0.566, and a precision of 0.167.</desc>
+<svg viewBox="0 0 360 285" width="360" role="img" aria-labelledby="mle4-curves-t mle4-curves-d">
+<title id="mle4-curves-t">The precision-recall curve and the ROC curve of the plain model, with the two routes of unit 3 marked</title>
+<desc id="mle4-curves-d">Two charts side by side, each from 0 to 1 on both axes, drawn from the 1,696 validation people. On the left, the precision-recall curve of the plain model: recall along the bottom, precision up the side, with a dashed line at 0.102 for a flat guess. The curve starts high and noisy at a small recall and falls to 0.102 at a recall of 1. On the right, the ROC curve: the false positive rate along the bottom and the recall up the side, with the diagonal for a flat guess; the curve bows above the diagonal. On both charts two marks sit almost on top of each other: the balanced model at the cut 0.5 and the plain model at the cut 0.104. Both have a recall of 0.566. Their precision is 0.16 and 0.167, and their false positive rate 0.337 and 0.322. The area under the ROC curve is 0.686 and the average precision is 0.21.</desc>
 <g fill="currentColor">
-<text x="30.1" y="22.4" font-size="10.5" font-weight="600">Weights or a moved cut: one trade</text>
-<path d="M156.1 36.4 L156.1 192.4" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.5" />
-<text x="156.1" y="204.4" font-size="9" text-anchor="middle" fill-opacity="0.8">0</text>
-<path d="M242.1 36.4 L242.1 192.4" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.13" />
-<text x="242.1" y="204.4" font-size="9" text-anchor="middle" fill-opacity="0.8">0.5</text>
-<path d="M328.1 36.4 L328.1 192.4" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.13" />
-<text x="328.1" y="204.4" font-size="9" text-anchor="middle" fill-opacity="0.8">1</text>
-<text x="30.1" y="64.4" font-size="10" font-weight="600">plain, cut 0.5</text>
-<text x="161.1" y="54.4" font-size="9.5" fill-opacity="0.9">recall 0.0, flags nobody</text>
-<text x="161.1" y="74.4" font-size="9.5" fill-opacity="0.9">precision 0.0</text>
-<text x="30.1" y="116.4" font-size="10" font-weight="600">balanced, cut 0.5</text>
-<rect x="156.1" y="95.4" width="97.4" height="14" rx="2" fill="#0072b2" fill-opacity="0.9" />
-<text x="258.5" y="106.4" font-size="9.5">recall 0.566</text>
-<rect x="156.1" y="115.4" width="27.5" height="14" rx="2" fill="#00a07a" fill-opacity="0.9" />
-<text x="188.7" y="126.4" font-size="9.5">precision 0.16</text>
-<text x="30.1" y="168.4" font-size="10" font-weight="600">plain, cut 0.104</text>
-<rect x="156.1" y="147.4" width="97.4" height="14" rx="2" fill="#0072b2" fill-opacity="0.9" />
-<text x="258.5" y="158.4" font-size="9.5">recall 0.566</text>
-<rect x="156.1" y="167.4" width="28.7" height="14" rx="2" fill="#00a07a" fill-opacity="0.9" />
-<text x="189.9" y="178.4" font-size="9.5">precision 0.167</text>
+<text x="17.3" y="22.4" font-size="10.5" font-weight="600">Precision-recall curve</text>
+<text x="17.3" y="40.4" font-size="9" fill-opacity="0.85">precision</text>
+<path d="M43.3 192.4 L163.3 192.4" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.5" />
+<path d="M43.3 52.4 L43.3 192.4" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.5" />
+<text x="38.3" y="195.9" font-size="9" text-anchor="end" fill-opacity="0.8">0</text>
+<text x="43.3" y="204.4" font-size="9" text-anchor="middle" fill-opacity="0.8">0</text>
+<path d="M43.3 122.4 L163.3 122.4" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.13" />
+<path d="M103.3 52.4 L103.3 192.4" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.13" />
+<text x="38.3" y="125.9" font-size="9" text-anchor="end" fill-opacity="0.8">0.5</text>
+<text x="103.3" y="204.4" font-size="9" text-anchor="middle" fill-opacity="0.8">0.5</text>
+<path d="M43.3 52.4 L163.3 52.4" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.13" />
+<path d="M163.3 52.4 L163.3 192.4" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.13" />
+<text x="38.3" y="55.9" font-size="9" text-anchor="end" fill-opacity="0.8">1</text>
+<text x="163.3" y="204.4" font-size="9" text-anchor="middle" fill-opacity="0.8">1</text>
+<text x="103.3" y="217.4" font-size="9" text-anchor="middle" fill-opacity="0.85">recall</text>
+<text x="189.3" y="22.4" font-size="10.5" font-weight="600">ROC curve</text>
+<text x="189.3" y="40.4" font-size="9" fill-opacity="0.85">recall</text>
+<path d="M215.3 192.4 L335.3 192.4" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.5" />
+<path d="M215.3 52.4 L215.3 192.4" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.5" />
+<text x="210.3" y="195.9" font-size="9" text-anchor="end" fill-opacity="0.8">0</text>
+<text x="215.3" y="204.4" font-size="9" text-anchor="middle" fill-opacity="0.8">0</text>
+<path d="M215.3 122.4 L335.3 122.4" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.13" />
+<path d="M275.3 52.4 L275.3 192.4" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.13" />
+<text x="210.3" y="125.9" font-size="9" text-anchor="end" fill-opacity="0.8">0.5</text>
+<text x="275.3" y="204.4" font-size="9" text-anchor="middle" fill-opacity="0.8">0.5</text>
+<path d="M215.3 52.4 L335.3 52.4" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.13" />
+<path d="M335.3 52.4 L335.3 192.4" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.13" />
+<text x="210.3" y="55.9" font-size="9" text-anchor="end" fill-opacity="0.8">1</text>
+<text x="335.3" y="204.4" font-size="9" text-anchor="middle" fill-opacity="0.8">1</text>
+<text x="275.3" y="217.4" font-size="9" text-anchor="middle" fill-opacity="0.85">false positive rate</text>
+<path d="M43.3 178.1 L163.3 178.1" fill="none" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.7" stroke-dasharray="4 3" />
+<text x="161.3" y="189.1" font-size="9" text-anchor="end" fill-opacity="0.9">flat guess 0.102</text>
+<path d="M215.3 192.4 L335.3 52.4" fill="none" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.7" stroke-dasharray="4 3" />
+<path d="M43.3 52.4 L43.3 192.4 L44 122.4 L44 145.7 L44 157.4 L44 164.4 L44 169.1 L44.7 152.4 L44.7 157.4 L45.4 145.7 L46.1 141.5 L46.8 134.1 L48.2 138 L48.8 143.7 L51.6 139.9 L52.3 146.9 L53 144.6 L53 145.7 L53 146.8 L53.7 144.7 L53.7 145.7 L53.7 146.7 L55.1 143.8 L56.5 142.2 L56.5 143.1 L56.5 144 L57.2 143.3 L57.9 142.6 L58.6 141.1 L58.6 141.9 L58.6 142.7 L59.3 141.3 L59.3 142.1 L62 139.2 L62 139.9 L62.7 143.4 L64.8 140.1 L66.2 142.2 L66.2 146.2 L66.2 147.1 L66.2 148.4 L66.9 147.9 L66.9 148.7 L66.9 149.5 L66.9 150.3 L67.6 150.2 L67.6 150.9 L68.3 152.4 L68.3 153.6 L68.3 154.5 L69.7 153.8 L69.7 154.7 L69.7 155.5 L69.7 156.2 L69.7 156.9 L69.7 158.3 L70.3 158.5 L70.3 159.5 L71 159.7 L71.7 160.2 L72.4 159.9 L73.1 160 L73.8 159.6 L74.5 159.1 L75.2 158.7 L76.6 158.3 L77.3 157.9 L77.3 158.8 L78 158.3 L78.7 157.7 L79.4 157.6 L79.4 158.4 L79.4 159.2 L79.4 159.9 L80.1 159.6 L80.8 159.2 L81.4 159.1 L82.1 158.6 L82.1 159.5 L82.1 160.4 L82.1 161.2 L82.8 160.9 L82.8 161.6 L82.8 162.4 L84.2 162.3 L84.2 163 L84.9 162.6 L86.3 162.6 L87 162.3 L87 163.1 L88.4 162.9 L88.4 163.6 L89.8 163.3 L89.8 164.1 L89.8 165 L91.2 164.6 L92.5 164.2 L93.2 164.5 L93.2 165.2 L93.9 164.9 L93.9 165.6 L93.9 166.5 L94.6 166.6 L96 166.7 L96.7 166.8 L97.4 166.6 L98.1 166.8 L98.8 167.3 L99.5 167.4 L100.9 167.4 L101.6 167.2 L102.3 167.3 L102.3 168.1 L103 168.4 L103.6 168.7 L103.6 169.6 L105 169.5 L105.7 169.9 L106.4 169.7 L107.1 169.8 L107.8 169.7 L109.9 169.3 L111.3 169.1 L112 169.2 L112.7 169.5 L113.4 169.6 L114 169.5 L114.7 169.6 L115.4 169.7 L116.8 169.5 L117.5 169.9 L118.2 169.7 L118.9 169.8 L119.6 170 L120.3 170.1 L121 170.2 L122.4 170.1 L122.4 170.9 L123.1 170.8 L123.8 171.1 L124.5 170.9 L125.1 170.8 L126.5 170.6 L127.2 170.7 L127.9 170.6 L129.3 170.5 L130.7 170.4 L130.7 171.1 L131.4 171.2 L132.1 171.3 L132.8 171.2 L133.5 171.3 L134.2 171.4 L135.6 171.3 L135.6 172 L136.2 172.2 L137.6 172.1 L138.3 172.5 L139 172.6 L139.7 172.7 L140.4 172.8 L141.1 172.9 L141.8 172.8 L143.2 172.7 L143.9 173 L144.6 173.2 L145.3 173.4 L146.6 173.6 L147.3 173.5 L148 173.7 L148.7 173.9 L149.4 173.8 L149.4 174.6 L150.1 174.7 L150.8 175 L151.5 175.1 L152.2 175.2 L152.9 175.3 L153.6 175.4 L154.3 175.5 L155 175.7 L155.7 175.8 L157.1 175.8 L158.4 175.8 L159.1 175.9 L159.8 176 L160.5 176.3 L161.2 176.6 L161.9 176.7 L162.6 177 L162.6 177.7 L163.3 177.8 L163.3 178.1" fill="none" stroke="#0072b2" stroke-width="1.8" stroke-opacity="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M215.3 192.4 L215.4 191.6 L215.7 190.8 L215.8 190 L215.8 189.2 L215.8 188.4 L216.2 186.7 L216.5 185.9 L216.9 182.7 L217.4 181.9 L217.4 181.1 L217.6 180.3 L217.8 178.6 L218 177 L218.3 175.4 L218.3 174.6 L218.4 173.8 L218.8 170.6 L219.4 169.7 L219.4 167.3 L219.9 165.7 L220.8 165.7 L221 164.9 L221.7 164.1 L222.4 163.3 L223.1 163.3 L223.2 161.6 L223.9 161.6 L224.6 161.6 L224.9 160.8 L225.6 160 L226.1 159.2 L226.2 158.4 L226.5 157.6 L226.6 156 L226.7 155.2 L227 153.6 L227.1 152.7 L227.5 151.1 L227.7 150.3 L228.8 150.3 L228.9 149.5 L229 148.7 L229.2 147.1 L230 147.1 L230.7 147.1 L230.7 146.3 L231.5 146.3 L232.2 144.7 L232.8 143.8 L233.3 142.2 L233.4 141.4 L234.2 141.4 L234.4 139.8 L235.3 139.8 L235.4 138.2 L236.1 138.2 L237 138.2 L237.2 136.6 L237.5 134.9 L237.8 134.1 L238.5 134.1 L238.9 133.3 L239.6 133.3 L240.6 133.3 L240.8 132.5 L241.9 130.9 L242.3 130.1 L242.6 129.3 L242.8 128.5 L243.7 128.5 L244.1 127.7 L244.5 126.9 L245.3 125.2 L245.4 124.4 L245.7 123.6 L246.5 123.6 L247.4 123.6 L248.1 122.8 L248.9 122.8 L248.9 122 L249.7 122 L250.5 122 L251.1 120.4 L251.9 120.4 L252.3 119.6 L252.4 118.8 L252.8 117.9 L253.1 117.1 L253.4 116.3 L253.6 114.7 L253.9 113.1 L254.1 112.3 L254.9 112.3 L255.6 112.3 L255.6 111.5 L256.2 110.7 L256.4 109.9 L257.1 109 L257.7 108.2 L257.9 106.6 L258.6 106.6 L259.3 105 L259.8 104.2 L260.4 103.4 L261.5 103.4 L261.5 102.6 L261.9 101.8 L262.6 101 L262.8 100.1 L263.5 100.1 L264.5 100.1 L264.9 99.3 L265.6 99.3 L266.1 98.5 L266.2 97.7 L266.3 96.9 L266.5 96.1 L266.7 95.3 L267.3 94.5 L267.5 93.7 L267.9 92.1 L268.2 91.2 L268.5 90.4 L269.2 90.4 L269.9 90.4 L270.6 90.4 L271.2 89.6 L271.7 88.8 L272.3 88 L273.1 88 L273.1 87.2 L273.8 86.4 L274.2 84.8 L275 84.8 L276.6 84.8 L277.3 84.8 L278 84 L278.4 82.3 L279.7 82.3 L280.4 82.3 L280.4 81.5 L281 80.7 L282 80.7 L282 79.9 L282.7 79.9 L283.1 79.1 L283.5 78.3 L284.1 77.5 L284.7 75.9 L286.3 75.9 L286.5 75.1 L286.8 74.2 L287.9 74.2 L288.7 74.2 L289.2 73.4 L290.6 73.4 L290.9 71.8 L290.9 71 L291.6 71 L292.3 70.2 L293.6 70.2 L294.2 68.6 L296 68.6 L296.7 68.6 L298.5 68.6 L299 67.8 L299.7 67.8 L301.3 67.8 L301.5 67 L302.6 67 L302.6 66.2 L302.8 65.3 L304.8 65.3 L304.8 64.5 L305.9 64.5 L305.9 63.7 L306.9 63.7 L306.9 62.9 L307.5 62.1 L308.4 62.1 L309.1 62.1 L310.2 62.1 L310.5 61.3 L310.7 60.5 L311.2 59.7 L311.3 58.9 L312.1 58.9 L312.4 58.1 L313.2 58.1 L313.2 57.3 L313.6 56.4 L314.9 56.4 L317.7 56.4 L317.7 55.6 L318.6 55.6 L320.5 55.6 L320.5 54.8 L320.6 54 L322.3 54 L324.7 54 L324.7 53.2 L327.7 53.2 L330.6 53.2 L330.6 52.4 L335.3 52.4" fill="none" stroke="#0072b2" stroke-width="1.8" stroke-opacity="1" stroke-linejoin="round" stroke-linecap="round" />
+<text x="161.3" y="63.4" font-size="9" text-anchor="end" fill-opacity="0.9">average precision 0.21</text>
+<text x="333.3" y="184.4" font-size="9" text-anchor="end" fill-opacity="0.9">ROC AUC 0.686</text>
+<circle cx="111.2" cy="169" r="6.5" fill="none" stroke="#9a6be0" stroke-width="2" />
+<circle cx="111.2" cy="170" r="3" fill="#9a6be0" />
+<circle cx="253.9" cy="113.2" r="6.5" fill="none" stroke="#9a6be0" stroke-width="2" />
+<circle cx="255.7" cy="113.2" r="3" fill="#9a6be0" />
+<circle cx="31.3" cy="232.4" r="3" fill="#9a6be0" />
+<text x="40.3" y="235.9" font-size="9.5">balanced model, cut 0.5</text>
+<circle cx="193.3" cy="232.4" r="5.5" fill="none" stroke="#9a6be0" stroke-width="2" />
+<text x="203.3" y="235.9" font-size="9.5">plain model, cut 0.104</text>
+<text x="17.3" y="254.4" font-size="9.5" font-weight="600">Both routes catch 0.566 of the churners.</text>
+<text x="17.3" y="268.4" font-size="9.5">precision 0.16 and 0.167</text>
+<text x="189.3" y="268.4" font-size="9.5">false positive rate 0.337 and 0.322</text>
 </g>
 </svg>
 </figure>
+
+The curves do not say whether the weighted chances are still chances. The box below checks.
+
+<details>
+<summary>Why it works (optional, for the curious)</summary>
+
+A model is *calibrated* when, among the people it gives a chance of about 0.3, about 30 percent have the outcome: the bins of [*Logistic regression: predicting yes or no*](/data-scientist/logistic-regression-in-practice/#3-can-the-chances-be-read-as-chances) (DS4). A cost cut such as the one sixth of [*Choosing a metric*](/core/metrics-and-error-costs/) (C21) reads each chance as a chance.
+
+`class_weight="balanced"` weights a churner 4.891 and a person who stayed 0.557, a ratio of 8.78: as if each churner were seen that many times. My reasoning, not a quoted rule: the fit then thinks churn is that much more common, so it multiplies the *odds* of churn (the chance over one minus the chance) by about 8.78. The first line of output checks it: person by person, the balanced odds over the plain odds have a median of 8.74 (5th to 95th percentile 8.16 to 9.35). So the mean balanced chance is 0.447 against the 0.102 who churned, and the cut of one sixth flags 1,597 of 1,696 people, against 219 for the plain model.
+
+`CalibratedClassifierCV` repairs it: five times it fits a copy of the model on four fifths of the rows and a correction on the rest, and it averages the five (scikit-learn page). Its default, `method="sigmoid"`, is a logistic regression of the label on the model's score; the page warns that it can struggle on highly imbalanced problems, so the bins decide. Here the mean is 0.102 again, the bins match their shares, and the order barely moves: ROC AUC 0.683 against 0.682. One split of one table.
+
+```python
+w = len(y_fit) / (2 * np.bincount(y_fit))                       # the weights of class_weight="balanced": one for each class
+odds = lambda p: p / (1 - p)
+ratio = odds(chances["balanced"]) / odds(chances["plain"])       # for each person: how many times the weights multiplied the odds
+print([round(float(v), 3) for v in w], round(float(w[1] / w[0]), 2), np.round(np.percentile(ratio, [5, 50, 95]), 2))
+repair = CalibratedClassifierCV(build(LogisticRegression(max_iter=1000, class_weight="balanced")), method="sigmoid", cv=5).fit(X_fit, y_fit)
+chances["calibrated"] = repair.predict_proba(X_val)[:, 1]
+print("churned", round(float(y_val.mean()), 3))
+for label, p in chances.items():                               # mean chance, people flagged at one sixth, ROC AUC, average precision
+    print(label, round(float(p.mean()), 3), int((p >= 1 / 6).sum()), round(float(roc_auc_score(y_val, p)), 3), round(float(average_precision_score(y_val, p)), 3))
+bins = [0, 0.1, 0.2, 0.4, 0.6, 1.0]
+for label in ("balanced", "calibrated"):
+    table = pd.DataFrame({"chance": chances[label], "churned": y_val.to_numpy(), "bin": pd.cut(chances[label], bins)})
+    print(label)
+    print(table.groupby("bin", observed=True).agg(people=("churned", "size"), mean_chance=("chance", "mean"), share_churned=("churned", "mean")).round(3).to_string())
+```
+
+```text
+[0.557, 4.891] 8.78 [8.16 8.74 9.35]
+churned 0.102
+plain 0.102 219 0.686 0.21
+balanced 0.447 1597 0.682 0.209
+calibrated 0.102 218 0.683 0.209
+balanced
+            people  mean_chance  share_churned
+bin                                           
+(0.0, 0.1]      34        0.055          0.000
+(0.1, 0.2]      94        0.150          0.011
+(0.2, 0.4]     543        0.318          0.057
+(0.4, 0.6]     769        0.494          0.111
+(0.6, 1.0]     256        0.742          0.219
+calibrated
+            people  mean_chance  share_churned
+bin                                           
+(0.0, 0.1]    1045        0.062          0.066
+(0.1, 0.2]     457        0.124          0.125
+(0.2, 0.4]     194        0.267          0.242
+```
+
+</details>
 
 ### 4. Resample inside the folds
 
@@ -435,7 +561,7 @@ One fold of each route:
 
 - A search loops over settings on the same folds and refits the winner; its best score is the highest of several noisy ones.
 - Report a tuned model next to the flat guess and the default setting; for a rare outcome the flat guess of average precision is the share of positives.
-- Class weights and a moved cut both trade recall for precision; the cut can be changed after the fit.
+- Class weights and a moved cut both trade recall for precision; the cut can be changed after the fit. For a rare outcome read the precision-recall curve beside the flat guess.
 - Copy or drop rows only in the fitting part of each fold.
 - Score the test part once, after every choice is made.
 
@@ -540,19 +666,18 @@ answer_2 = int(y_test.to_numpy()[top].sum())
 
 <Exercise id="ml-engineer-tuning-and-class-imbalance-3">
 
-**Spot the flaw.** A colleague fits the balanced model on the training rows and estimates how many people of the test part will churn as the sum of its chances: `answer_3 = round(float(balanced_all.predict_proba(X_test)[:, 1].sum()))`. The test part holds a known number of churners, `int(y_test.sum())`. Change the model, not the test part, so that the estimate is close to it, and put the rounded estimate in `answer_3`. Expected: `answer_3` is a whole number.
+**Spot the flaw.** A colleague reads the ROC curve of unit 3: "the plain model catches 56.6 percent of the churners at its cut of 0.104, so 56.6 percent of the people we flag will churn." Check it on the test part: the people whose chance from `plain_lr` is at least `cut` are flagged. Put in `answer_3` the share of the flagged people who really churned, rounded to 3 decimals. Expected: `answer_3` is a number between 0 and 1.
 
 ```python
-balanced_all = build(LogisticRegression(max_iter=1000, class_weight="balanced")).fit(X_train, y_train)
-answer_3 = round(float(balanced_all.predict_proba(X_test)[:, 1].sum()))     # colleague: "the chances add up to the churners to expect"
-print(answer_3, int(y_test.sum()))
-# change the model so that the estimate is close to the number of churners
+flagged_test = plain_lr.predict_proba(X_test)[:, 1] >= cut                      # given: the people flagged on the test part
+print(int(flagged_test.sum()), round(float(recall_score(y_test, flagged_test)), 3))
+answer_3 = None  # replace None with the share of the flagged people who churned, rounded to 3 decimals
 ```
 
 <details>
 <summary>Hint</summary>
 
-Which of the two models gives chances that match how often people churn in the rows it learned from?
+The colleague read the vertical axis of the ROC curve, the recall. The question asks for the other share: of the flagged people, how many churned. Which function of scikit-learn gives it?
 
 </details>
 
@@ -560,8 +685,7 @@ Which of the two models gives chances that match how often people churn in the r
 <summary>Half-solution</summary>
 
 ```python
-plain_all = build(LogisticRegression(max_iter=1000)).fit(X_train, y_train)
-answer_3 = round(float(plain_all.predict_proba(X_test)[:, 1].sum()))
+answer_3 = round(float(...(y_test, flagged_test)), 3)
 ```
 
 </details>
@@ -569,17 +693,16 @@ answer_3 = round(float(plain_all.predict_proba(X_test)[:, 1].sum()))
 <Solution>
 
 ```python
-plain_all = build(LogisticRegression(max_iter=1000)).fit(X_train, y_train)
-answer_3 = round(float(plain_all.predict_proba(X_test)[:, 1].sum()))
+answer_3 = round(float(precision_score(y_test, flagged_test)), 3)
 ```
 
-The plain model's chances add up to 235, close to the 231 churners of the test part. The balanced model weights each churner about nine times more, so its chances are pushed up and add up to 1,021: good for ranking people and for flagging at a cut, wrong as a chance. A cost rule that needs the real chance of churning needs the plain model's chances, or chances corrected afterwards.
+828 of the 2,261 test people are flagged and 129 of them churned: 0.156 of the flagged, not 0.566. The recall on the test part is 0.558 (129 of the 231 churners): the colleague read the vertical axis of the ROC curve. The share of the flagged who churned is the precision, and the precision-recall curve is the one that shows it: 0.156 is about one and a half times the flat guess of 0.102.
 
 </Solution>
 
 </Exercise>
 
-**Can you do it?** *I can run a search over a pipeline with the same folds, report a tuned result beside its baseline on a test part scored once, compare class weights with a moved cut, and resample only inside the folds.*
-Test: Exercise ml-engineer-tuning-and-class-imbalance-2, done from the notebook without opening the hints.
+**Can you do it?** *I can run a search over a pipeline with the same folds, report a tuned result beside its baseline on a test part scored once, compare class weights with a moved cut on a precision-recall curve and a ROC curve, and resample only inside the folds.*
+Test: Exercises ml-engineer-tuning-and-class-imbalance-2 and ml-engineer-tuning-and-class-imbalance-3, done from the notebook without opening the hints.
 
-The pattern to remember: **search on the folds, compare with a baseline, move the cut after the fit, and copy rows only inside the fold.** The next lesson, *Neural networks and the training loop* (MLE5), trains a small network in PyTorch (a Python library for neural networks) on the same table.
+The pattern to remember: **search on the folds, compare with a baseline, move the cut after the fit and read it on the precision-recall curve, and copy rows only inside the fold.** The next lesson, *Neural networks and the training loop* (MLE5), trains a small network in PyTorch (a Python library for neural networks) on the same table.

@@ -1,5 +1,5 @@
 """Draws the static figures of the first five ML Engineer lessons (sklearn-pipelines-and-column-transformers, validating-model-data,
-experiment-tracking-and-reproducibility, tuning-and-class-imbalance, neural-networks-and-training-loop).
+experiment-tracking-and-reproducibility, tuning-and-class-imbalance, neural-networks-and-training-loop) and the figures that later additions put into MLE4 and MLE6.
 
     python3 scripts/charts/ml-batch-1.py --out DIR     write every figure as DIR/<name>.svg
     python3 scripts/charts/ml-batch-1.py --paste       put every figure into its lesson (at the marker {/* CHART: name */} or over the old figure)
@@ -49,6 +49,7 @@ LESSONS = {
     "mle3": DOCS / "experiment-tracking-and-reproducibility.mdx",
     "mle4": DOCS / "tuning-and-class-imbalance.mdx",
     "mle5": DOCS / "neural-networks-and-training-loop.mdx",
+    "mle6": DOCS / "deep-learning-training-practice.mdx",
 }
 WHITE = "#ffffff"
 
@@ -88,7 +89,10 @@ M4_GRID = [("logistic, C 0.01, no weights", "LR"), ("logistic, C 0.01, balanced"
            ("boosted, rate 0.05, depth 2", "HGB"), ("boosted, rate 0.05, depth 4", "HGB"), ("boosted, rate 0.2, depth 2", "HGB"), ("boosted, rate 0.2, depth 4", "HGB")]
 M4_BEST, M4_PLAIN, M4_SPREAD = 0.219, 0.216, 0.046
 M4_FLAT, M4_TUNED = 0.102, 0.214
-M4_ROUTES = [("plain, cut 0.5", 0.0, 0.0), ("balanced, cut 0.5", 0.566, 0.16), ("plain, cut 0.104", 0.566, 0.167)]
+# mle4, unit 3 (the curves reveal): recall, precision, false positive rate and people flagged at the two routes; the areas of the plain model.
+M4_POINTS = {"balanced": (0.566, 0.16, 0.337, 612), "plain": (0.566, 0.167, 0.322, 588)}
+M4_VAL, M4_VAL_CHURNED = 1696, 173
+M4_ROC_AUC, M4_AP = 0.686, 0.21
 M4_COPIES = 5
 M4_BEFORE, M4_INSIDE = 0.56, 0.218
 # mle5 (units 1 and 4): the numbers of the small network, and the best epoch of the 500-person pilot.
@@ -97,6 +101,10 @@ M5_NEURON, M5_SMALL = 20, 169
 M5_BEST_EPOCH, M5_BEST_LOSS, M5_END = 28, 0.638, (0.330, 0.874)
 M5_FLAT_SHARE = 0.689
 M5_LR_ENDS = {0.01: 0.672, 0.1: 0.631, 1.0: 0.632, 10.0: 1.215}
+# mle6, unit 3 (the Adam reveal): validation loss after each of 10 epochs, 8 neurons, batches of 256, seed 2026.
+M6_CURVES = {"SGD 0.1": [0.684, 0.67, 0.658, 0.651, 0.647, 0.644, 0.642, 0.641, 0.639, 0.638],
+             "SGD 1.0": [0.641, 0.634, 0.629, 0.629, 0.646, 0.629, 0.628, 0.627, 0.628, 0.627],
+             "Adam 0.01": [0.636, 0.628, 0.628, 0.627, 0.628, 0.626, 0.626, 0.627, 0.626, 0.626]}
 
 
 def title_line(s, text, x, y=0, size=10.5):
@@ -128,8 +136,8 @@ def fmt3(v):
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------------
-def notebook_namespace(name):
-    """Run the code cells of a lesson's notebook up to its exercises, in one namespace, and return it (network off or on: the notebook falls back to
+def notebook_namespace(name, stop="## Finish it"):
+    """Run the code cells of a lesson's notebook up to its exercises (or up to the markdown cell that starts with `stop`), in one namespace, and return it (network off or on: the notebook falls back to
     the repository's own copy of the data)."""
     nb = json.loads((NOTEBOOKS / name).read_text(encoding="utf-8"))
     ns = {"__name__": "__main__"}
@@ -138,7 +146,7 @@ def notebook_namespace(name):
     try:
         for cell in nb["cells"]:
             src = "".join(cell["source"])
-            if cell["cell_type"] == "markdown" and src.startswith("## Finish it"):
+            if cell["cell_type"] == "markdown" and src.startswith(stop):
                 break
             if cell["cell_type"] == "code":
                 with contextlib.redirect_stdout(io.StringIO()):
@@ -446,26 +454,69 @@ def charts(torch_charts=True):
     out["mle4-baseline"] = s.render()
 
     # =============================================================================================================================================
-    # mle4-routes: weights or a moved cut
-    s = Svg("mle4-routes", "Recall and precision of the plain model at 0.5, the balanced model at 0.5 and the plain model with its cut moved to 0.104",
-            "Three groups of two bars on a scale from 0 to 1, recall in blue and precision in green. The plain model with the cut at 0.5 flags nobody, so recall and precision are 0.0. "
-            "The balanced model at the cut 0.5 has a recall of 0.566 and a precision of 0.16. The plain model with its cut moved to 0.104 has the same recall, 0.566, and a precision of 0.167.")
-    title_line(s, "Weights or a moved cut: one trade", 8, 10)
-    X = Axis(0, 1, 134, 306)
-    for v in (0, 0.5, 1):
-        s.line(X(v), 24, X(v), 24 + 3 * 52, opacity=0.5 if v == 0 else 0.13)
-        s.text(X(v), 24 + 3 * 52 + 12, f"{v:g}", size=9, anchor="middle", opacity=0.8)
-    for i, (lab, rec, prec) in enumerate(M4_ROUTES):
-        y = 30 + i * 52
-        s.text(8, y + 22, lab, size=10, weight=600)
-        for j, (name, v, col) in enumerate((("recall", rec, BLUE), ("precision", prec, GREEN))):
-            yy = y + j * 20
-            if v > 0:
-                s.rect(X(0), yy + 1, X(v) - X(0), 14, col, opacity=0.9, rx=2)
-                s.text(X(v) + 5, yy + 12, f"{name} {v:g}" if v != 0.16 else f"{name} 0.16", size=9.5)
-            else:
-                s.text(X(0) + 5, yy + 12, f"{name} 0.0" + (", flags nobody" if j == 0 else ""), size=9.5, opacity=0.9)
-    out["mle4-routes"] = s.render()
+    # mle4-curves: the precision-recall curve and the ROC curve of the plain model, drawn from the lesson's own notebook (unit 3), with the two routes marked
+    ns4 = notebook_namespace("ml-engineer-tuning-and-class-imbalance.ipynb")
+    prec, rec, fpr, tpr, cut = ns4["precision"], ns4["recall"], ns4["fpr"], ns4["tpr"], ns4["cut"]
+    yv = ns4["y_val"].to_numpy()
+    assert len(yv) == M4_VAL and int(yv.sum()) == M4_VAL_CHURNED
+    for name, p, c in (("balanced", ns4["chances"]["balanced"], 0.5), ("plain", ns4["chances"]["plain"], cut)):
+        flagged = p >= c
+        got = (round(float(ns4["recall_score"](yv, flagged)), 3), round(float(ns4["precision_score"](yv, flagged)), 3), round(float(flagged[yv == 0].mean()), 3), int(flagged.sum()))
+        assert got == M4_POINTS[name], (name, got)
+    assert round(float(ns4["roc_auc_score"](yv, ns4["chances"]["plain"])), 3) == M4_ROC_AUC and round(float(ns4["average_precision_score"](yv, ns4["chances"]["plain"])), 3) == M4_AP
+    s = Svg("mle4-curves", "The precision-recall curve and the ROC curve of the plain model, with the two routes of unit 3 marked",
+            "Two charts side by side, each from 0 to 1 on both axes, drawn from the 1,696 validation people. On the left, the precision-recall curve of the plain model: recall along the bottom, "
+            f"precision up the side, with a dashed line at {M4_FLAT} for a flat guess. The curve starts high and noisy at a small recall and falls to {M4_FLAT} at a recall of 1. "
+            "On the right, the ROC curve: the false positive rate along the bottom and the recall up the side, with the diagonal for a flat guess; the curve bows above the diagonal. "
+            f"On both charts two marks sit almost on top of each other: the balanced model at the cut 0.5 and the plain model at the cut 0.104. Both have a recall of {M4_POINTS['balanced'][0]}. "
+            f"Their precision is {M4_POINTS['balanced'][1]} and {M4_POINTS['plain'][1]}, and their false positive rate {M4_POINTS['balanced'][2]} and {M4_POINTS['plain'][2]}. "
+            f"The area under the ROC curve is {M4_ROC_AUC} and the average precision is {M4_AP}.")
+
+    def thin(points, step=0.7):
+        """Drop points closer than `step` pixels to the last kept point, so the path stays short."""
+        kept = [points[0]]
+        for q in points[1:]:
+            if math.hypot(q[0] - kept[-1][0], q[1] - kept[-1][1]) >= step:
+                kept.append(q)
+        if kept[-1] != points[-1]:
+            kept.append(points[-1])
+        return kept
+
+    top, size, tall = 40, 120, 140     # the charts are 120 wide and 140 tall
+    for left, title, xlab, ylab in ((34, "Precision-recall curve", "recall", "precision"), (206, "ROC curve", "false positive rate", "recall")):
+        title_line(s, title, left - 26, 10)
+        s.text(left - 26, 28, ylab, size=9, opacity=0.85)
+        for v in (0, 0.5, 1):
+            s.line(left, top + tall - v * tall, left + size, top + tall - v * tall, opacity=0.5 if v == 0 else 0.13)
+            s.line(left + v * size, top, left + v * size, top + tall, opacity=0.5 if v == 0 else 0.13)
+            s.text(left - 5, top + tall - v * tall + 3.5, f"{v:g}", size=9, anchor="end", opacity=0.8)
+            s.text(left + v * size, top + tall + 12, f"{v:g}", size=9, anchor="middle", opacity=0.8)
+        s.text(left + size / 2, top + tall + 25, xlab, size=9, anchor="middle", opacity=0.85)
+
+    def at(left, x, y):
+        return left + x * size, top + tall - y * tall
+
+    pr = thin([at(34, float(r), float(p)) for r, p in zip(rec[::-1], prec[::-1])])
+    roc = thin([at(206, float(x), float(y)) for x, y in zip(fpr, tpr)])
+    s.line(34, top + tall - M4_FLAT * tall, 34 + size, top + tall - M4_FLAT * tall, w=1.2, opacity=0.7, dash="4 3")
+    s.text(34 + size - 2, top + tall - M4_FLAT * tall + 11, f"flat guess {M4_FLAT}", size=9, anchor="end", opacity=0.9)
+    s.line(206, top + tall, 206 + size, top, w=1.2, opacity=0.7, dash="4 3")
+    s.poly(pr, BLUE, w=1.8)
+    s.poly(roc, BLUE, w=1.8)
+    s.text(34 + size - 2, top + 11, f"average precision {M4_AP}", size=9, anchor="end", opacity=0.9)
+    s.text(206 + size - 2, top + tall - 8, f"ROC AUC {M4_ROC_AUC}", size=9, anchor="end", opacity=0.9)
+    for left, (xb, yb), (xp, yp) in ((34, (M4_POINTS["balanced"][0], M4_POINTS["balanced"][1]), (M4_POINTS["plain"][0], M4_POINTS["plain"][1])),
+                                     (206, (M4_POINTS["balanced"][2], M4_POINTS["balanced"][0]), (M4_POINTS["plain"][2], M4_POINTS["plain"][0]))):
+        s.circle(*at(left, xp, yp), 6.5, None, stroke=PURPLE)
+        s.circle(*at(left, xb, yb), 3, PURPLE)
+    s.circle(22, 220, 3, PURPLE)
+    s.text(31, 223.5, "balanced model, cut 0.5", size=9.5)
+    s.circle(184, 220, 5.5, None, stroke=PURPLE)
+    s.text(194, 223.5, "plain model, cut 0.104", size=9.5)
+    s.text(8, 242, f"Both routes catch {M4_POINTS['balanced'][0]} of the churners.", size=9.5, weight=600)
+    s.text(8, 256, f"precision {M4_POINTS['balanced'][1]} and {M4_POINTS['plain'][1]}", size=9.5)
+    s.text(180, 256, f"false positive rate {M4_POINTS['balanced'][2]} and {M4_POINTS['plain'][2]}", size=9.5)
+    out["mle4-curves"] = s.render()
 
     # =============================================================================================================================================
     # mle4-folds: copies before the folds and inside them
@@ -602,6 +653,40 @@ def charts(torch_charts=True):
         s.rect(172, 226, 14, 3, PURPLE)
         s.text(191, 231, "the 3,341 validation people", size=9.5)
         out["mle5-curves"] = s.render()
+
+        # ---- mle6-adam: SGD at 0.1 and 1.0 against Adam at 0.01, drawn from the notebook of MLE6 (unit 3) ----
+        ns6 = notebook_namespace("ml-engineer-deep-learning-training-practice.ipynb", stop="## The photos")
+        for name, values in M6_CURVES.items():
+            assert ns6["curves_opt"][name] == values, name
+        s = Svg("mle6-adam", "Validation loss after each of 10 epochs for SGD at 0.1 and 1.0 and for Adam at 0.01",
+                "A line chart over 10 epochs on a scale from 0.62 to 0.70, drawn from the run of unit 3: the same 8-neuron network, batches of 256 and seed 2026. "
+                "SGD at 0.1, a solid blue line, starts at 0.684 and is still falling at epoch 10, 0.638. SGD at 1.0, a dashed blue line, starts at 0.641, jumps from 0.629 to 0.646 at epoch 5 and ends at 0.627. "
+                "Adam at 0.01, a green line, starts at 0.636 and stays between 0.626 and 0.628 from epoch 2 to epoch 10.")
+        title_line(s, "Validation loss, epoch by epoch", 8, 10)
+        X0, X1 = 44, 300
+        Y = Axis(0.62, 0.70, 186, 38)
+        X = Axis(1, 10, X0, X1)
+        for v in (0.62, 0.66, 0.70):
+            s.line(X0, Y(v), X1, Y(v), opacity=0.5 if v == 0.62 else 0.13)
+            s.text(X0 - 5, Y(v) + 3.5, f"{v:.2f}", size=9, anchor="end", opacity=0.8)
+        for e in (1, 5, 10):
+            s.text(X(e), 200, str(e), size=9, anchor="middle", opacity=0.8)
+        s.text((X0 + X1) / 2, 214, "epoch", size=9, anchor="middle", opacity=0.85)
+        for name, col, dash in (("SGD 0.1", BLUE, None), ("SGD 1.0", BLUE, "5 3"), ("Adam 0.01", GREEN, None)):
+            pts = [(X(e + 1), Y(v)) for e, v in enumerate(M6_CURVES[name])]
+            if dash:
+                for a, b in zip(pts, pts[1:]):
+                    s.line(a[0], a[1], b[0], b[1], color=col, w=2, opacity=1, dash=dash)
+            else:
+                s.poly(pts, col, w=2)
+        s.text(X1, Y(0.69), "SGD at 1.0 jumps to 0.646 at epoch 5", size=9.5, weight=600, anchor="end")
+        for k, (name, col, dash, lab) in enumerate((("SGD 0.1", BLUE, None, "SGD, learning rate 0.1: 0.684 first, 0.638 last"),
+                                                    ("SGD 1.0", BLUE, "5 3", "SGD, learning rate 1.0: 0.641 first, 0.627 last"),
+                                                    ("Adam 0.01", GREEN, None, "Adam, learning rate 0.01: 0.636 first, 0.626 last"))):
+            yy = 232 + k * 15
+            s.line(8, yy - 3.5, 30, yy - 3.5, color=col, w=2, opacity=1, dash=dash)
+            s.text(37, yy, lab, size=9.5)
+        out["mle6-adam"] = s.render()
     return out
 
 
@@ -624,10 +709,11 @@ def facts_ok(name, text):
         "mle3-reproduce": ["recorded 0.691687, reproduced 0.691687, identical: True", "4342d7d93418", "de9b4f9f2adc"],
         "mle4-grid": ["8 settings x 5 folds = 40 fits", "6,783 training", "0.219", "0.216"],
         "mle4-baseline": ["0.219 0.046 0.216", "flat guess 0.102", "tuned 0.214", "2,261"],
-        "mle4-routes": ["balanced 0.566 0.16", "0.104 0.566 0.167"],
+        "mle4-curves": ["balanced, cut 0.5 0.566 0.16 0.337 612", "plain, cut 0.104 0.566 0.167 0.322 588", "0.686", "0.21"],
         "mle4-folds": ["0.56 0.218", "5 times each"],
         "mle5-network": ["20 169", "160", "8 weights and a bias"],
         "mle5-curves": ["28 0.638", "0.330", "0.874", "0.689"],
+        "mle6-adam": ["SGD 0.1 [0.684", "0.629, 0.646", "Adam 0.01 [0.636", "0.626]"],
     }[name]
     return [n for n in need if n not in text]
 

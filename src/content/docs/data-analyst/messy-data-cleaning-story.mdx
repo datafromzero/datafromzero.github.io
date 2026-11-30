@@ -6,7 +6,7 @@ description: Combine two inconsistent sources, document every cleaning decision 
 stage: data-analyst
 order: 70
 level: intermediate
-duration: 60
+duration: 65
 objectives:
   - Profile two sources and list their conflicts
   - Combine them with a mapping table and a merge that proves what it did
@@ -19,8 +19,12 @@ prerequisites:
   - sql-ctes
 datasets:
   - cafe-sales
-reviewed: 2026-11-23
+reviewed: 2026-11-30
 sources:
+  - title: 'DuckDB 2.0 documentation: Text functions, levenshtein and jaro_winkler_similarity (accessed 2026-11-30)'
+    url: https://duckdb.org/docs/2.0/sql/functions/text.html
+  - title: 'DuckDB 1.4 documentation: Text functions, levenshtein and jaro_winkler_similarity (accessed 2026-11-30)'
+    url: https://duckdb.org/docs/1.4/sql/functions/text.html
   - title: 'DuckDB documentation: Date format functions, strptime and its format specifiers (accessed 2026-11-23)'
     url: https://duckdb.org/docs/2.0/sql/functions/dateformat.html
 status: published
@@ -70,7 +74,7 @@ Clean in layers you can name (profile, standardize, merge, log, reconcile), and 
 
 ## Learn by doing
 
-About 60 minutes, 4 ideas: profile, standardize, merge, log and reconcile. The editors hold a slice of the file (May 1, 11 rows); run the units in order, each builds on the view before. Unit 4 uses the whole file on your computer.
+About 65 minutes, 4 ideas: profile, standardize, merge, log and reconcile. The editors hold a slice of the file (May 1, 11 rows); run the units in order, each builds on the view before. Unit 4 uses the whole file on your computer.
 
 ### 1. Profile before you fix
 
@@ -134,6 +138,40 @@ SELECT * FROM settled_clean ORDER BY order_id;`} />
 Expected: 9 rows, 5 columns.
 
 *Why:* 11 rows become 10 (the copy) and then 9 (the test payment). Order 2077 has no store: the merchant was blank, and the mapping has nothing to match. The till knows it.
+
+**A mapping that suggests.** A typed mapping table only knows the spellings you have already seen, and the next export may bring a new one. *Edit distance* counts the single-character edits (insert, delete or change a letter) that turn one text into another, and `levenshtein` computes it. `jaro_winkler_similarity` turns the same closeness into a score from 0 to 1. DuckDB's documentation says both treat a capital and a small letter as different characters, so clean with `LOWER` and `TRIM` first. Use them to *suggest* rows of the mapping, never to fill it: a person accepts or refuses each suggestion, and only an accepted spelling becomes a row of `store_map`.
+
+**Try it:** a second export brings seven merchant spellings written for this lesson (the real file has none like them). Score each against the five names of the mapping, keep the best candidate, and suggest it only when its similarity is at least 0.85, a threshold you choose and can change.
+
+<RunSQL query={`WITH store_map(name, store_id) AS (
+  VALUES ('old town', 1), ('campus', 2), ('berkeley campus', 2), ('harbor', 3), ('alameda harbor', 3)
+),
+new_spellings(merchant) AS (
+  VALUES ('Old Twon'), ('Campuss'), ('Harbour '), ('Alameda Harbr'), ('Alameda Campus'), ('Old Town Cafe'), ('Downtown')
+),
+scored AS (
+  SELECT LOWER(TRIM(n.merchant)) AS spelling, m.name AS candidate, m.store_id,
+         levenshtein(LOWER(TRIM(n.merchant)), m.name) AS edits,
+         ROUND(jaro_winkler_similarity(LOWER(TRIM(n.merchant)), m.name), 3) AS similarity
+  FROM new_spellings n
+  CROSS JOIN store_map m
+),
+best AS (
+  SELECT spelling, MAX(similarity) AS similarity
+  FROM scored
+  GROUP BY spelling
+)
+SELECT s.spelling, s.candidate, s.store_id, s.edits, s.similarity,
+       CASE WHEN s.similarity >= 0.85 THEN 'suggest' ELSE 'no suggestion' END AS status
+FROM scored s
+JOIN best b ON b.spelling = s.spelling AND b.similarity = s.similarity
+ORDER BY s.similarity DESC;`} />
+
+**Predict:** how many of the 7 spellings get a suggestion, and which suggestion would you refuse?
+
+Expected: 7 rows, 6 columns.
+
+*Why:* 6 get a suggestion and `downtown` (0.778) does not. Four are small typos of a name: `alameda harbr`, `campuss` and `harbour` are one edit away, and `old twon` two, because swapping two letters is two changes. `old town cafe` is five edits away but scores 0.923, because it starts with the whole name; a person can accept it. The one to refuse is `alameda campus`: it scores 0.857 for `alameda harbor` because the first word is shared, and no store has that name. The score measures spelling, not meaning, so it can propose a wrong store and a person decides. Moving the threshold to 0.9 would have dropped that suggestion and nothing else here, which is luck about these seven spellings, not a rule. Accepting five suggestions adds five rows to `store_map` (such as `('old twon', 1)`), written by the person, and the cleaning log records the rule and the five rows it added. In Python the standard library's `difflib.get_close_matches` does the same job; see [*Cleaning text columns*](/python/pandas-text-cleaning/) (P18).
 
 ### 3. Merge, then prove what the join did
 
