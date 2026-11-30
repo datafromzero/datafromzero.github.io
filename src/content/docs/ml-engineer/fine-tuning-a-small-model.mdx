@@ -6,7 +6,7 @@ description: Write the LoRA update by hand, see what the rank buys, fine-tune a 
 stage: ml-engineer
 order: 240
 level: advanced
-duration: 105
+duration: 120
 objectives:
   - Write the low-rank update of LoRA by hand on one layer of a real model, and check it against PEFT
   - Explain why one of the two small matrices starts at zero, what the scale alpha / r does and what the rank limits
@@ -17,7 +17,7 @@ prerequisites:
   - ml-engineer-deep-learning-training-practice
   - ml-engineer-attention-and-transformers-from-scratch
 notebook: notebooks/ml-engineer/ml-engineer-fine-tuning-a-small-model.ipynb
-reviewed: 2026-11-29
+reviewed: 2026-11-30
 sources:
   - title: 'Hu et al., LoRA: Low-Rank Adaptation of Large Language Models (arXiv, full text, section 4.1, accessed 2026-11-28)'
     url: https://arxiv.org/pdf/2106.09685
@@ -29,6 +29,8 @@ sources:
     url: https://huggingface.co/ibm-granite/granite-4.0-1b
   - title: 'PyTorch documentation: Reproducibility, version 2.15 (accessed 2026-11-29)'
     url: https://docs.pytorch.org/docs/2.15/notes/randomness.html
+  - title: 'Hugging Face Transformers documentation: Perplexity of fixed-length models (accessed 2026-11-30)'
+    url: https://huggingface.co/docs/transformers/perplexity
 status: published
 ---
 
@@ -80,7 +82,7 @@ LoRA freezes a layer's weights and learns a small correction beside them, the pr
 
 ## Learn by doing
 
-About 105 minutes, 4 new ideas: the update by hand and why it starts at zero, what the rank buys, a real run on a new task, and how sure the score is. The setup cells loaded `granite-4.0-350m` (IBM, Apache 2.0, downloaded without an account; `MODEL_ID` in the setup cell names it) with the `chat` function of lesson [*Calling LLM APIs and getting structured output*](/ml-engineer/llm-apis-and-structured-output/) (MLE8), and made the task: 96 orders to train on (`TRAIN`), 16 to watch the loss (`DEV`) and 48 to score (`TEST`), written by a seeded script from the cafe-sales menu and six sentence frames, with no code twice. On the run shown (two CPU threads, no GPU, a machine shared with other jobs, not timed on Colab, the model already downloaded; it is about 0.7 GB the first time) the two untuned runs of unit 3 took 115 seconds, the training cell 189, the tuned run 42 and the optional cell of unit 4 229: about 10 minutes in all.
+About 120 minutes, 4 new ideas: the update by hand and why it starts at zero, what the rank buys, a real run on a new task, and how sure the score is. The setup cells loaded `granite-4.0-350m` (IBM, Apache 2.0, downloaded without an account; `MODEL_ID` in the setup cell names it) with the `chat` function of lesson [*Calling LLM APIs and getting structured output*](/ml-engineer/llm-apis-and-structured-output/) (MLE8), and made the task: 96 orders to train on (`TRAIN`), 16 to watch the loss (`DEV`) and 48 to score (`TEST`), written by a seeded script from the cafe-sales menu and six sentence frames, with no code twice. On the run shown (two CPU threads, no GPU, a machine shared with other jobs, not timed on Colab, the model already downloaded; it is about 0.7 GB the first time) the two untuned runs of unit 3 took 115 seconds, the training cell 189, the tuned run 42 and the optional cell of unit 4 229: about 10 minutes in all.
 
 The same notebook was also run on a GPU, three times on 2026-11-29 (a Tesla T4 with 15.64 GB; the session had two and the notebook used one; `float32`, the same cells, seeds and orders, with the model, the prompts, every batch and the demo layers of unit 1 on `DEVICE`; PyTorch 2.11.0 with CUDA 13.0). The notebook is the lesson notebook as it stands, and it runs on the GPU as it is: the third run used it with a timing harness and no other change. The second Kaggle session ran the notebook once more, with the switch of the box at the end of the lesson. These are the seconds of the same four cells in the first two runs, as the clock of the whole cell read them:
 
@@ -357,6 +359,8 @@ L = -\frac{1}{|R|} \sum_{(b,t) \in R} \ln p\bigl(y_{b,t} \mid \text{the tokens b
 $$
 
 where $$R$$ is the set of positions of the batch whose label is not $$-100$$, $$y_{b,t}$$ is the right token at position $$t$$ of order $$b$$ and $$p$$ is the chance the model gives it (a softmax over its vocabulary, as in lesson [*Convolutional networks and images*](/ml-engineer/cnns-and-images/) (MLE20)). The code labels the request and the padding $$-100$$, so they add nothing; the reply is the codes and the end-of-text token that `example` adds. A loss is the minus log of a chance, so $$e^{-L}$$ is the typical chance of the right token (a geometric mean): $$e^{-3.192} = 0.041$$ for the validation loss before training and $$e^{-0.241} = 0.786$$ after epoch 4. The two columns are not quite the same average: `validation` weights every reply token of the 16 `DEV` orders alike (`mean_loss`), while `train` is the mean of the 12 values of the epoch, each a mean over the reply tokens of one batch of 8 and measured with dropout on.
+
+The exponential of the mean loss has a name, *perplexity*: $$\text{PPL} = e^{L}$$. The Hugging Face documentation defines it as the exponential of the average negative log-likelihood of a sequence and calls it one of the most common metrics for evaluating language models. It is the reverse of the typical chance above: $$e^{3.192} = 24.3$$ before training and $$e^{0.241} = 1.27$$ after epoch 4 (computed from the two printed losses, so the last digit can move with their rounding), which reads as the model choosing between about 24 equally likely tokens at each reply token, then between about 1.3. Two cautions. These are perplexities of the reply tokens of the 16 `DEV` orders, a few codes, so they say nothing about the model's perplexity on ordinary text. And a perplexity is an average for each token, so two models can be compared by it only when they cut text into tokens the same way: the same page says the tokenization procedure has a direct impact on perplexity. The two Granite models of this lesson share one tokenizer file; a model with another tokenizer counts other tokens for the same words, and its perplexity is not comparable.
 
 **Try it:** ask the 48 `TEST` orders with the tuned model and the `SHORT` message only, print the numbers of the three approaches and every order the tuned model got wrong, with the right codes and its reply.
 
@@ -635,6 +639,101 @@ The answer is 5, the rank of the made-up change. At rank 4 about 0.07 of the err
 
 </Exercise>
 
+<Exercise id="ml-engineer-fine-tuning-a-small-model-3">
+
+**Did tuning make it forget?** Before you start, say in one sentence what you expect: will the tuned model still do a task it was never trained on, as well as the model it came from? The task is the routing of lesson [*Calling LLM APIs and getting structured output*](/ml-engineer/llm-apis-and-structured-output/#3-ask-for-json-then-check-it) (MLE8): 16 learner questions, each to go to one of 8 SQL lessons, with a reply of JSON like `{"lesson": "ctes", "reason": "one short sentence"}`. The questions, the 8 lesson names and the system message are given below, with `route`, which asks one question, and `named`, which returns the lesson a reply names (`None` when the reply is not JSON with a lesson). A reply is right when `named` gives the right lesson. Write the cell yourself, in the empty cell of the notebook: train the adapter of unit 3 again with `train_adapter(SEED)` (the notebook did not keep it; it takes about as long as the training cell of unit 3 and gives the same adapter on the same machine), score the 16 questions with the adapter switched off (`with llm.disable_adapter():`) and with it on, and put `[right with the adapter off, right with it on, low end and high end of the paired 95 percent interval of the gain, adapter on minus adapter off]` in `answer_3`, with `bootstrap_gain` of unit 4. Expected: `answer_3` is a list of two whole numbers and two numbers between -1 and 1.
+
+```python
+# Given: run this cell as it is.
+LESSONS = ["null-handling", "group-by-having", "inner-join", "left-join-anti-join", "window-functions", "ctes", "dates-and-time", "case-expressions"]
+PROBE = [
+    ("Why does WHERE customer_id = NULL never return a row?", "null-handling"),
+    ("Which function replaces a missing value with a default?", "null-handling"),
+    ("What is the difference between WHERE and HAVING?", "group-by-having"),
+    ("How many orders does store 2 have in all?", "group-by-having"),
+    ("What happens to a row that has no partner in an inner join?", "inner-join"),
+    ("If a key repeats on both sides, how many rows does a join return?", "inner-join"),
+    ("How do I find customers who never placed an order?", "left-join-anti-join"),
+    ("Why did my LEFT JOIN lose the unmatched rows after I added a WHERE on the right table?", "left-join-anti-join"),
+    ("How can I add a total beside every row without losing rows?", "window-functions"),
+    ("Can I filter on the result of a window function in WHERE?", "window-functions"),
+    ("What is a CTE?", "ctes"),
+    ("Does a CTE stay in the database after the query ends?", "ctes"),
+    ("How do I get the first day of the month of a timestamp?", "dates-and-time"),
+    ("Why does BETWEEN miss orders placed on the last day of a month?", "dates-and-time"),
+    ("What does CASE return when no WHEN is true and there is no ELSE?", "case-expressions"),
+    ("Which WHEN wins when two tests are both true?", "case-expressions"),
+]
+ROUTE_SYSTEM = ("You route learner questions to lessons. Reply with JSON only, like {\"lesson\": \"ctes\", \"reason\": \"one short sentence\"}. "
+                "The value of lesson must be exactly one of: " + ", ".join(LESSONS) + ".")
+
+
+def route(question):
+    """One routing request with the system message above."""
+    return chat([{"role": "system", "content": ROUTE_SYSTEM}, {"role": "user", "content": question}], max_new_tokens=60)["text"].strip()
+
+
+def named(text):
+    """The lesson a reply names, or None when the reply is not JSON with a lesson."""
+    try:
+        return json.loads(text).get("lesson")
+    except (ValueError, AttributeError):
+        return None
+```
+
+<details>
+<summary>Hint</summary>
+
+Run `train_adapter(SEED)` first, so that `llm` holds the adapter. Inside `with llm.disable_adapter():` the model is the one it came from; outside it the adapter is on. A list of 16 booleans for each run, `named(reply) == lesson`, is what `bootstrap_gain(on, off)` takes.
+
+</details>
+
+<details>
+<summary>Half-solution</summary>
+
+```python
+again = train_adapter(SEED)
+with llm.disable_adapter():
+    replies_off = [route(q) for q, _ in PROBE]
+replies_on = ...
+routed_off = [named(r) == lesson for r, (_, lesson) in zip(replies_off, PROBE)]
+routed_on = ...
+answer_3 = [sum(routed_off), sum(routed_on), *bootstrap_gain(routed_on, routed_off)]
+```
+
+</details>
+
+<Solution>
+
+```python
+again = train_adapter(SEED)                                                  # the adapter of unit 3 again: the notebook did not keep it
+with llm.disable_adapter():                                                  # the adapter switched off: the model it came from
+    replies_off = [route(q) for q, _ in PROBE]
+replies_on = [route(q) for q, _ in PROBE]                                    # the adapter on
+routed_off = [named(r) == lesson for r, (_, lesson) in zip(replies_off, PROBE)]
+routed_on = [named(r) == lesson for r, (_, lesson) in zip(replies_on, PROBE)]
+answer_3 = [sum(routed_off), sum(routed_on), *bootstrap_gain(routed_on, routed_off)]
+print(answer_3)
+# the pieces behind it: usable replies, the orders where only one is right, the sign test of unit 4
+print(sum(named(r) is not None for r in replies_off), sum(named(r) is not None for r in replies_on), replies_on[:5])
+only_off = sum(a and not b for a, b in zip(routed_off, routed_on))
+only_on = sum(b and not a for a, b in zip(routed_off, routed_on))
+diff, few = only_off + only_on, min(only_off, only_on)
+print(only_off, only_on, round(min(1.0, 2 * sum(math.comb(diff, i) for i in range(few + 1)) / 2 ** diff), 3))
+```
+
+```text
+[7, 0, -0.688, -0.188]
+15 0 ['1x', 'ctx', '1x', '1', '1x1']
+7 0 0.016
+```
+
+The answer is `[7, 0, -0.688, -0.188]`: with the adapter off, the model it came from routes 7 of the 16 questions to the right lesson, and with the adapter on it routes none. The second line shows what happened to the replies. With the adapter off, 15 of the 16 replies are JSON with a lesson in it; with it on, none is: every reply is a few characters of house codes, the first five `1x`, `ctx`, `1x`, `1` and `1x1`, the form of reply it was trained to write. The third line is the sign test of unit 4 on the questions where only one of the two is right: the original model alone gets 7, the tuned model alone gets none, so p = 2 x 0.5 to the power 7 = 0.016. The gain of the tuned model over the original is -7 / 16 = -0.438 of the questions, and its paired 95 percent interval, -0.688 to -0.188, lies below 0. So on this recipe (96 examples of one reply form, 4 epochs, one system message, no routing example) tuning made the model lose a task it had been doing, and the loss is in the form of the reply as well as in its accuracy. Three limits. Sixteen questions are few, which is why the interval is wide. The original model was right on only 7, so the check shows what was lost, not that a good model became bad. And this is one recipe, one model and one other task: another rank, fewer epochs or routing examples among the training orders may behave differently, and this run does not say how. The check itself is cheap, the same function with the adapter off and on, and it is the one to run before a tuned model is asked to do anything it was not trained for. These numbers were printed by the notebook on the CPU (two threads, seed 2026 for the adapter and for the bootstrap); this exercise was not run on a GPU.
+
+</Solution>
+
+</Exercise>
+
 ## Check yourself
 
 1. Without looking back: which two things does a LoRA run need to be read before you trust its score, besides the score itself?
@@ -646,9 +745,9 @@ The answer is 5, the rank of the made-up change. At rank 4 about 0.07 of the err
 
    </details>
 
-<Exercise id="ml-engineer-fine-tuning-a-small-model-3">
+<Exercise id="ml-engineer-fine-tuning-a-small-model-4">
 
-**Spot the flaw.** A colleague has two adapters of the same shape from two training runs and wants one that averages them. They average the two `A` matrices and the two `B` matrices and multiply, as the given cell shows, and say the result is the average of the two updates. Compare `colleague` with `true_average` and put in `answer_3` the largest absolute difference between their entries, rounded to 3 decimals. Expected: `answer_3` is a number.
+**Spot the flaw.** A colleague has two adapters of the same shape from two training runs and wants one that averages them. They average the two `A` matrices and the two `B` matrices and multiply, as the given cell shows, and say the result is the average of the two updates. Compare `colleague` with `true_average` and put in `answer_4` the largest absolute difference between their entries, rounded to 3 decimals. Expected: `answer_4` is a number.
 
 ```python
 g = torch.Generator().manual_seed(SEED)
@@ -657,7 +756,7 @@ B1, B2 = torch.randn(6, 2, generator=g), torch.randn(6, 2, generator=g)
 true_average = (B1 @ A1 + B2 @ A2) / 2                                        # the average of the two updates
 colleague = ((B1 + B2) / 2) @ ((A1 + A2) / 2)                                 # the colleague: average the A's and the B's, then multiply
 
-answer_3 = None  # replace None with the largest absolute difference, rounded to 3 decimals
+answer_4 = None  # replace None with the largest absolute difference, rounded to 3 decimals
 ```
 
 <details>
@@ -671,7 +770,7 @@ answer_3 = None  # replace None with the largest absolute difference, rounded to
 <summary>Half-solution</summary>
 
 ```python
-answer_3 = round(float((colleague - true_average).abs().max()), 3)
+answer_4 = round(float((colleague - true_average).abs().max()), 3)
 ```
 
 </details>
@@ -679,7 +778,7 @@ answer_3 = round(float((colleague - true_average).abs().max()), 3)
 <Solution>
 
 ```python
-answer_3 = round(float((colleague - true_average).abs().max()), 3)
+answer_4 = round(float((colleague - true_average).abs().max()), 3)
 ```
 
 The answer is 1.495. The average of the two updates is `(B1 A1 + B2 A2) / 2`. The colleague's matrix, `((B1 + B2) / 2) ((A1 + A2) / 2)`, also contains the cross terms `B1 A2` and `B2 A1`, and an entry of it is off by as much as 1.495. An update is a product of the two small matrices, so averaging the factors is not averaging the updates. To combine two adapters, average the updates `B A`, which are matrices as large as the weights, or merge each into the weights.
