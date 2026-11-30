@@ -40,11 +40,11 @@ flowchart LR
     C --> DA["Data Analyst<br/>18"]
     C --> DE["Data Engineer<br/>20 + 11 optional"]
     C --> DS["Data Scientist<br/>16"]
-    C --> ML["ML / AI Engineer<br/>16"]
+    C --> ML["ML / AI Engineer<br/>16 + 9 optional"]
 ```
 
 Published lessons per stage, counted from the files (a lesson with `status: draft` is not counted and is never
-deployed). Data Engineer is 20 lessons plus an 11-lesson optional deep dive. ML / AI Engineer has 8 more drafts.
+deployed). Data Engineer is 20 lessons plus an 11-lesson optional deep dive. ML / AI Engineer is 16 lessons plus a 9-lesson optional deep dive.
 A lesson code is the stage letter plus `order / 10`: `S12` is the SQL lesson with `order: 120`.
 
 ## Architecture
