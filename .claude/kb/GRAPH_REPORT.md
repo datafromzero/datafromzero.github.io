@@ -5,9 +5,9 @@ Lookup: `node scripts/kb.mjs query <terms>` | `path <a> <b>` | `explain <id>`. I
 
 ## Summary
 
-- 1799 nodes, 2439 edges, 216 communities (696 isolated nodes).
-- Nodes: agent 8, build plan 9, component 46, config 10, content 313, content-type 5, decision 69, dependency 26, design-section 15, doc 43, i18n 6, layout 1, module 34, npm-script 31, page 7, research-section 500, rule 11, script 209, skill 1, spec-section 25, starlight-component 6, style 9, symbol 401, template 2, token 12.
-- Edges: defines 401, imports 56, mentions 1230, overrides 6, references 33, runs 18, specified-by 4, uses 647, uses-token 39, validated-by 5.
+- 1800 nodes, 2441 edges, 216 communities (697 isolated nodes).
+- Nodes: agent 8, build plan 9, component 46, config 10, content 314, content-type 5, decision 69, dependency 26, design-section 15, doc 43, i18n 6, layout 1, module 34, npm-script 31, page 7, research-section 500, rule 11, script 209, skill 1, spec-section 25, starlight-component 6, style 9, symbol 401, template 2, token 12.
+- Edges: defines 401, imports 56, mentions 1230, overrides 6, references 33, runs 18, specified-by 4, uses 649, uses-token 39, validated-by 5.
 
 ## God nodes (highest degree)
 
@@ -19,7 +19,7 @@ Lookup: `node scripts/kb.mjs query <terms>` | `path <a> <b>` | `explain <id>`. I
 | 4 | `src/components/content/OpenInColab.astro` | component | 87 | src/components/content/OpenInColab.astro:1 |
 | 5 | `.claude/HANDOFF.md` | doc | 78 | .claude/HANDOFF.md:1 |
 | 6 | `src/components/content/RunSQL.astro` | component | 73 | src/components/content/RunSQL.astro:1 |
-| 7 | `src/components/content/Term.astro` | component | 65 | src/components/content/Term.astro:1 |
+| 7 | `src/components/content/Term.astro` | component | 67 | src/components/content/Term.astro:1 |
 | 8 | `astro.config.mjs` | config | 50 | astro.config.mjs:1 |
 | 9 | `.claude/MISTAKES.md` | doc | 47 | .claude/MISTAKES.md:1 |
 | 10 | `agent:LESSON-STANDARD` | agent | 47 | .claude/agents/LESSON-STANDARD.md:1 |
@@ -133,7 +133,7 @@ Edges that cross communities, lowest combined degree first (peripheral nodes bri
 | D66 | Warm-ups link back | A warm-up keeps its recall questions but stops punishing forgetting (… | SPEC.md:91 |
 | D67 | Placement tests at stage gates | Each of the four main stages (Excel / Sheets, SQL, Python, advanced c… | SPEC.md:92 |
 | D65 | Lesson durations from a model | `duration` is no longer a guess: `scripts/lesson-duration.mjs` estima… | SPEC.md:93 §5.1 |
-| D68 | Glossary | A glossary of 69 plain-English words that recur across the roadmap, o… | SPEC.md:94 §3.1 §5.3 §6 |
+| D68 | Glossary | A glossary of 70 plain-English words that recur across the roadmap, o… | SPEC.md:94 §3.1 §5.3 §6 |
 | D69 | Completion page, unverified | Each career page ends with a box "What you finish with", and `/comple… | SPEC.md:95 §15 §3.1 |
 | D70 | Why it works blocks | A lesson unit may end with one collapsed block, "Why it works (option… | SPEC.md:96 |
 

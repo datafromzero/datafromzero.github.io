@@ -218,7 +218,7 @@ for batch in [32, 256, 1024]:
 
 *Why:* Two runs tie for the lowest, 0.627: batch 32 with 0.1 and batch 256 with 1.0. No rate wins everywhere: 0.1 is better at 32 (0.627 against 0.640) and 1.0 is better at 256 and at 1,024 (0.627 against 0.638, and 0.629 against 0.663). Ten epochs are 3,140 updates at batch 32, 400 at 256 and 100 at 1,024. A likely reason, not tested here: a larger batch gives a steadier slope, which a larger step can use; a smaller batch gives more steps, which a smaller step can use. The table says only that in this run the better rate moved with the batch size.
 
-**Another way to take the step.** *Adam* (Kingma and Ba, 2015) changes the update that `optimizer.step()` makes. SGD moves every number by the learning rate times its slope, so a number with a steep slope moves far and one with a flat slope hardly moves. Adam keeps two running averages for each number: one of its recent slopes and one of its recent squared slopes. It moves the number by the learning rate times the first average divided by the square root of the second, so each step is about one learning rate long, whatever the size of the slope. The price is two more numbers kept for every number the network learns. The new argument `adam=True` of `fit_network` swaps the optimizer and changes nothing else in the loop.
+**Another way to take the step.** <Term id="glossary-adam">Adam</Term> (Kingma and Ba, 2015) changes the update that `optimizer.step()` makes. SGD moves every number by the learning rate times its slope, so a number with a steep slope moves far and one with a flat slope hardly moves. Adam keeps two running averages for each number: one of its recent slopes and one of its recent squared slopes. It moves the number by the learning rate times the first average divided by the square root of the second, so each step is about one learning rate long, whatever the size of the slope. The price is two more numbers kept for every number the network learns. The new argument `adam=True` of `fit_network` swaps the optimizer and changes nothing else in the loop.
 
 **Try it:** train the 8-neuron network of the table above on the 10,021 fitting people, in batches of 256, for 10 epochs and with the same seed: SGD at 0.1 and 1.0, and Adam at 0.001, 0.01 and 0.1. (The same number is not the same step for the two optimizers; 0.001 is PyTorch's default for Adam.) Print the validation loss after each epoch.
 
@@ -293,7 +293,7 @@ Three of the runs, epoch by epoch:
 <details>
 <summary>Why it works (optional, for the curious)</summary>
 
-In words: each number keeps a running average of its slope and one of its squared slope. Both start at zero, so each is divided by a correction that fades with the step count (Kingma and Ba 2015, sections 2 and 3). The step is the learning rate times the first average over the square root of the second, plus a tiny constant against a division by zero.
+In words: each number keeps a running average of its slope and one of its squared slope, each divided by a correction for starting at zero (Kingma and Ba 2015, sections 2 and 3). The step is the learning rate times the first average over the square root of the second, plus a tiny constant against a division by zero.
 
 In symbols, for one number at step $$t$$ with slope $$g_t$$:
 
@@ -304,7 +304,7 @@ m_t = \beta_1 m_{t-1} + (1-\beta_1)\,g_t \qquad v_t = \beta_2 v_{t-1} + (1-\beta
 \end{gathered}
 $$
 
-Here $$m_t$$ and $$v_t$$ are the averages, $$\beta_1 = 0.9$$ and $$\beta_2 = 0.999$$ set how slowly old slopes fade, the hats mark the corrected averages, $$\theta_t$$ is the number, $$\alpha$$ the learning rate and $$\epsilon = 10^{-8}$$ (defaults of the paper and of PyTorch's `Adam`). At the first step $$m_0 = v_0 = 0$$, so the step is $$\alpha\, g_1/(|g_1|+\epsilon)$$: about $$\alpha$$ long, whatever the slope. Later steps stay roughly within $$\alpha$$, and scaling every slope by one constant changes nothing (section 2.1). The cell takes one step of each optimizer from the slopes of the first 256 fitting people and prints the numbers learned, how many have a slope, the smallest and largest step, and the numbers kept.
+Here $$m_t$$ and $$v_t$$ are the averages, $$\beta_1 = 0.9$$ and $$\beta_2 = 0.999$$ set how slowly old slopes fade, the hats mark the corrected averages, $$\theta_t$$ is the number, $$\alpha$$ the learning rate and $$\epsilon = 10^{-8}$$ (defaults of the paper and of PyTorch's `Adam`). At the first step $$m_0 = v_0 = 0$$, so $$\hat m_1 = g_1$$, $$\hat v_1 = g_1^{2}$$ and the step is $$\alpha\, g_1/(|g_1|+\epsilon)$$: about $$\alpha$$, whatever the slope. Worked with $$\alpha = 0.01$$ and the slopes the cell prints: for the largest, 0.048, the step is $$0.01 \times 0.048/(0.048+10^{-8}) \approx 0.01$$; for the smallest, $$2 \times 10^{-7}$$, it is $$0.01 \times 2\times 10^{-7}/(2\times 10^{-7}+10^{-8}) \approx 0.0095$$ ($$\epsilon$$ matters only for so small a slope). Later steps stay roughly within $$\alpha$$ (section 2.1).
 
 ```python
 for name, make in (("SGD", lambda p: torch.optim.SGD(p, lr=0.1)), ("Adam", lambda p: torch.optim.Adam(p, lr=0.01))):
@@ -313,20 +313,23 @@ for name, make in (("SGD", lambda p: torch.optim.SGD(p, lr=0.1)), ("Adam", lambd
     optimizer = make(net.parameters())
     before = torch.cat([p.detach().flatten() for p in net.parameters()])
     loss_fn(net(Xf[:256]), yf[:256]).backward()                                                     # the slopes of the first 256 people
+    slopes = torch.cat([p.grad.flatten() for p in net.parameters()]).abs()
+    slopes = slopes[slopes > 0]                                                                     # a number with a slope of zero does not move
     optimizer.step()
     after = torch.cat([p.detach().flatten() for p in net.parameters()])
     moved = (after - before).abs()
-    moved = moved[moved > 0]                                                                        # a number with a slope of zero does not move
+    moved = moved[moved > 0]
     held = sum(t.numel() for state in optimizer.state.values() for key, t in state.items() if key != "step")
-    print(name, len(before), len(moved), f"{float(moved.min()):.2g}", f"{float(moved.max()):.2g}", held)
+    # numbers learned, numbers with a slope, smallest and largest slope, smallest and largest step, numbers the optimizer keeps
+    print(name, len(before), len(moved), f"{float(slopes.min()):.2g}", f"{float(slopes.max()):.2g}", f"{float(moved.min()):.2g}", f"{float(moved.max()):.2g}", held)
 ```
 
 ```text
-SGD 169 168 2e-08 0.0048 0
-Adam 169 168 0.0095 0.01 338
+SGD 169 168 2e-07 0.048 2e-08 0.0048 0
+Adam 169 168 2e-07 0.048 0.0095 0.01 338
 ```
 
-Of the 169 numbers, 168 have a slope. SGD's steps are more than a hundred thousand times apart; Adam's all sit near $$\alpha$$. Adam keeps 338 numbers, two for each number learned. This is one step on one batch of one network: it shows the first step, not a whole run.
+Of the 169 numbers, 168 have a slope. SGD's steps, 0.1 times the slopes, are over a hundred thousand times apart; Adam's sit near $$\alpha$$. Adam keeps 338 numbers, two for each learned. One step of one network, not a whole run.
 
 </details>
 
