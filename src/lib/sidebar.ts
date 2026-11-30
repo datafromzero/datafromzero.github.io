@@ -7,7 +7,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse } from 'yaml';
-import { CHEATSHEETS, DEEP_DIVES, deepDiveLabel, lessonCode, ROADMAP_STAGES } from './roadmap.ts';
+import { CHEATSHEETS, DEEP_DIVES, lessonCode, ROADMAP_STAGES } from './roadmap.ts';
 
 type Link = { label: string; link: string; attrs?: Record<string, string> };
 type Group = { label: string; collapsed?: boolean; items: (Link | Group)[] };
@@ -42,11 +42,12 @@ function stageLessons(stage: string, includeDrafts: boolean): (Link & { order: n
 function stageItems(stage: string, includeDrafts: boolean): (Link | Group)[] {
 	const all = stageLessons(stage, includeDrafts);
 	const strip = ({ order: _order, ...link }: Link & { order: number }): Link => link;
-	// An optional deep dive (SPEC D55) is a nested, collapsed group after the main path, labeled as optional.
+	// An optional deep dive (SPEC D55) is a nested, collapsed group after the main path, labeled as optional on one line
+	// (the full label, with its topic, heads the group on /start/, the stage page and the lesson header).
 	const from = DEEP_DIVES[stage]?.fromOrder ?? Infinity;
 	const main: (Link | Group)[] = all.filter((l) => l.order < from).map(strip);
 	const deep = all.filter((l) => l.order >= from).map(strip);
-	if (deep.length > 0) main.push({ label: deepDiveLabel(stage)!, collapsed: true, items: deep });
+	if (deep.length > 0) main.push({ label: DEEP_DIVES[stage]!.sidebar, collapsed: true, items: deep });
 	const sheet = CHEATSHEETS[stage];
 	const body = sheet && all.length > 0 ? [...main, { label: sheet.label, link: sheet.href }] : main;
 	// The stage's index page (/excel/, D64) opens the group when its file exists.
