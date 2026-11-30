@@ -13,7 +13,7 @@ What you can show instead is a project. If you want a sheet for yourself, the [c
 
 ### How long it takes
 
-From the first Excel lesson to the capstone of this track, the lessons state about **132 hours** in all: 7,890 minutes in 151 lessons. That is 27 weeks at 5 hours a week, or 14 weeks at 10 hours a week. Every lesson of the track is on this route; nothing is left out.
+From the first Excel lesson to the capstone of this track, the lessons state about **132 hours** in all: 7,895 minutes in 151 lessons. That is 27 weeks at 5 hours a week, or 14 weeks at 10 hours a week. Every lesson of the track is on this route; nothing is left out.
 
 | Stage | Lessons | Minutes | Hours and minutes |
 |---|---:|---:|---:|
@@ -21,8 +21,8 @@ From the first Excel lesson to the capstone of this track, the lessons state abo
 | SQL | 39 | 1,895 | 31 h 35 min |
 | Python | 28 | 1,320 | 22 h 00 min |
 | Advanced core | 44 | 2,710 | 45 h 10 min |
-| Data Analyst | 18 | 1,130 | 18 h 50 min |
-| Total | 151 | 7,890 | 131 h 30 min |
+| Data Analyst | 18 | 1,135 | 18 h 55 min |
+| Total | 151 | 7,895 | 131 h 35 min |
 
 The minutes are the ones printed on each lesson. They are estimates for a beginner who does every exercise, so some lessons will take you longer. If you already know a stage, take its placement test (Excel / Sheets, SQL, Python and the advanced core each end their page with one) and take that stage's hours off the total.
 
@@ -60,7 +60,7 @@ Some analysts want to build the tables that a dashboard reads. The tool for that
 | Code | Lesson | Minutes |
 |---|---|---:|
 | DA1 | [*The analyst's loop: from a vague request to a scoped question*](/data-analyst/the-analysts-loop/) | 40 |
-| DA7 | [*A cleaning story: two inconsistent sources, one trusted table*](/data-analyst/messy-data-cleaning-story/) | 60 |
+| DA7 | [*A cleaning story: two inconsistent sources, one trusted table*](/data-analyst/messy-data-cleaning-story/) | 65 |
 | DA8a | [*Designing a dashboard people will use*](/data-analyst/dashboard-design/) | 45 |
 | DA9 | [*The model behind a dashboard: relationships, measures and filters*](/data-analyst/bi-modeling-for-dashboards/) | 50 |
 | DA10 | [*Build and publish your first dashboard*](/data-analyst/first-bi-dashboard/) | 55 |
@@ -137,12 +137,12 @@ The time of each part:
 
 | Part | Lessons | Minutes | Hours and minutes |
 |---|---:|---:|---:|
-| Data Analyst lessons to have done | 7 | 355 | 5 h 55 min |
+| Data Analyst lessons to have done | 7 | 360 | 6 h 00 min |
 | Set up the starter | 1 | 50 | 0 h 50 min |
 | dbt lessons | 6 | 315 | 5 h 15 min |
 | Read back | 4 | 185 | 3 h 05 min |
 | Direct prerequisites in Excel, SQL, Python and the core | 13 | 685 | 11 h 25 min |
-| Total | 31 | 1,590 | 26 h 30 min |
+| Total | 31 | 1,595 | 26 h 35 min |
 
 ### What you skip
 

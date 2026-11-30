@@ -2,21 +2,23 @@
 id: ml-engineer-embeddings-and-semantic-search-in-depth
 title: Embeddings and semantic search in depth
 short_title: Semantic search in depth
-description: Compare scores, indexes and chunk sizes on the retrieval corpus of lesson MLE9, measure recall against exact search, and read the questions a search misses.
+description: Compare scores, indexes and chunk sizes on the corpus of lesson MLE9, measure recall against exact search, fuse word and meaning rankings, and read misses.
 stage: ml-engineer
 order: 250
 level: advanced
-duration: 75
+duration: 100
 objectives:
   - Say what cosine, dot product and distance rank, and when they agree
   - Build a small approximate index and measure its recall at 10 against exact search
   - Compare chunk sizes under one budget of tokens instead of one top k
   - Read the misses of a search by where the first right chunk ranks
+  - Fuse a ranking by words with a ranking by meaning and measure recall at 10 on questions that name codes and names
 prerequisites:
   - ml-engineer-rag-retrieval-pipeline
   - ml-engineer-text-embeddings-and-transformers
+  - ml-engineer-classic-nlp
 notebook: notebooks/ml-engineer/ml-engineer-embeddings-and-semantic-search-in-depth.ipynb
-reviewed: 2026-11-29
+reviewed: 2026-11-30
 sources:
   - title: 'Sentence Transformers documentation: Semantic Textual Similarity, the similarity functions (accessed 2026-11-28)'
     url: https://www.sbert.net/docs/sentence_transformer/usage/semantic_textual_similarity.html
@@ -28,12 +30,22 @@ sources:
     url: https://arxiv.org/abs/1603.09320
   - title: 'scikit-learn documentation: sklearn.cluster.KMeans (accessed 2026-11-28)'
     url: https://scikit-learn.org/stable/modules/generated/sklearn.cluster.KMeans.html
+  - title: 'Cormack, Clarke and Buettcher, Reciprocal Rank Fusion outperforms Condorcet and individual Rank Learning Methods, SIGIR 2009 (full text, section 1: the formula and k = 60, accessed 2026-11-30)'
+    url: http://cormack.uwaterloo.ca/cormacksigir09-rrf.pdf
+  - title: 'Robertson and Zaragoza, The Probabilistic Relevance Framework: BM25 and Beyond, Foundations and Trends in Information Retrieval 3(4), 2009 (section 3.4 to 3.5, accessed 2026-11-30)'
+    url: https://doi.org/10.1561/1500000019
+  - title: 'Sciavolino, Zhong, Lee and Chen, Simple Entity-Centric Questions Challenge Dense Retrievers, EMNLP 2021 (abstract, accessed 2026-11-30)'
+    url: https://arxiv.org/abs/2109.08535
+  - title: 'Sentence Transformers documentation: Retrieve and Re-Rank, bi-encoder and cross-encoder (accessed 2026-11-30)'
+    url: https://www.sbert.net/examples/sentence_transformer/applications/retrieve_rerank/README.html
+  - title: 'Model card: cross-encoder/ms-marco-MiniLM-L6-v2, license, training data and usage (accessed 2026-11-30)'
+    url: https://huggingface.co/cross-encoder/ms-marco-MiniLM-L6-v2
 status: published
 ---
 
 ## The question
 
-The help box of lesson MLE9 found the paragraph that answers a question for 12 of 16 questions with chunks of 120 words, using one matrix product. Three choices stayed open: *which score does that product compute and does its length matter, what would an index save and what would it lose, and are chunk sizes compared fairly when each gets the same top 3 but a different number of tokens?* Four of the 16 questions:
+The help box of lesson MLE9 found the paragraph that answers a question for 12 of 16 questions with chunks of 120 words, using one matrix product. Four choices stayed open: *which score does that product compute and does its length matter, what would an index save and what would it lose, are chunk sizes compared fairly when each gets the same top 3 but a different number of tokens, and what finds a question that is built on an exact code or name, which a score by meaning may not place?* Four of the 16 questions:
 
 | question | answered by |
 |---|---|
@@ -42,7 +54,7 @@ The help box of lesson MLE9 found the paragraph that answers a question for 12 o
 | Why does BETWEEN miss orders placed on the last day of a month? | dates-and-time |
 | What does CASE return when no WHEN is true and there is no ELSE? | case-expressions |
 
-By the end you can say what cosine, a dot product and a distance rank and when they agree, build a small approximate index and measure its recall against exact search, compare chunk sizes at one budget of tokens, and read a search's misses by where the first right chunk ranks.
+By the end you can say what cosine, a dot product and a distance rank and when they agree, build a small approximate index and measure its recall against exact search, compare chunk sizes at one budget of tokens, read a search's misses by where the first right chunk ranks, and fuse a ranking by words with a ranking by meaning and measure what the fusion gives on questions that name codes.
 
 <Aside type="note" title="You already know this">
 
@@ -76,11 +88,11 @@ Try each one from memory, then open the answer. Forgot? Follow the link back to 
 
 ## The big idea
 
-A semantic search ranks paragraphs by a score between vectors, an index trades some of its answers for fewer comparisons, and chunk sizes can only be compared at equal cost.
+A semantic search ranks paragraphs by a score between vectors, an index trades some of its answers for fewer comparisons, chunk sizes can only be compared at equal cost, and a ranking by words can be fused with it by ranks.
 
 ## Learn by doing
 
-About 75 minutes, 3 new ideas: what the score ranks, an approximate index and its recall, a budget of tokens. The setup cells read the corpus of lesson MLE9 (eight SQL lessons; if a download stops with a message about 429, too many requests, wait a minute and run the cell again; a clone of the repository can be used instead of the download, and its copy of the lessons may differ slightly from the tag, so numbers can differ a little), its 16 questions with their answer phrases and its 8 traps, added every other published lesson of the SQL, Excel and Python stages as `POOL` (2,316 paragraphs, 87,299 words, after the 38 paragraphs that occur twice were dropped), embedded the pool once with `all-MiniLM-L6-v2` (22 seconds on two CPU threads), and defined `make_chunks` and `rank_hits`, the count of questions whose answer phrase is among the top `k` chunks of a score matrix. A second encoder `raw` is the same transformer and pooling without the last step, which scales every vector to length 1.
+About 100 minutes, 4 new ideas: what the score ranks, an approximate index and its recall, a budget of tokens, hybrid search. The setup cells read the corpus of lesson MLE9 (eight SQL lessons; if a download stops with a message about 429, too many requests, wait a minute and run the cell again; a clone of the repository can be used instead of the download, and its copy of the lessons may differ slightly from the tag, so numbers can differ a little), its 16 questions with their answer phrases and its 8 traps, added every other published lesson of the SQL, Excel and Python stages as `POOL` (2,316 paragraphs, 87,299 words, after the 38 paragraphs that occur twice were dropped), embedded the pool once with `all-MiniLM-L6-v2` (22 seconds on two CPU threads), and defined `make_chunks` and `rank_hits`, the count of questions whose answer phrase is among the top `k` chunks of a score matrix. A second encoder `raw` is the same transformer and pooling without the last step, which scales every vector to length 1.
 
 <OpenInColab />
 
@@ -322,13 +334,141 @@ $$
 
 and stops at the first chunk that would go over (`break`, it does not skip to a smaller one). The answer counts when a phrase is in those $$m_q$$ chunks. With the 40-word chunks of 51 tokens on average, $$7 \times 51 = 357 \le 400$$ and $$8 \times 51 = 408 > 400$$, so about seven are taken, the figure given above; the 373 printed is the mean over the 16 questions of the tokens of the chunks taken.
 
+### 4. Hybrid search: a word ranking beside the meaning ranking
+
+**Idea.** A search by meaning places a question near paragraphs that say something similar, and an exact code, a name or a number has little meaning to place; lesson [*RAG and agents*](/core/ai-literacy-rag-and-agents/#1-retrieval-finds-passages-by-words-or-by-meaning) (C43) cites a study of simple questions about named entities (Sciavolino and colleagues, 2021) in which dense retrievers fell behind sparse ones. A *sparse* search ranks by the words themselves: here the TF-IDF of lesson [*Classic NLP*](/ml-engineer/classic-nlp/) (MLE23) on the same pool, the cosine of the question's word weights with each paragraph's. BM25, which Robertson and Zaragoza (2009) call one of the most successful text-retrieval algorithms, refines it: a repeated word adds less and less, and the length of the paragraph is corrected for (their section 3.4). This unit keeps the plain TF-IDF. A *hybrid* search runs both rankings and fuses them. *Reciprocal rank fusion* (RRF; Cormack, Clarke and Buettcher, 2009) gives a paragraph 1 / (k + rank) from each ranking, adds the scores and sorts. It uses ranks only, so the two kinds of score need no common scale. The paper fixed k = 60 in a pilot and found it near-optimal, but the choice not critical.
+
+The notebook holds 30 questions that name a code or a name, written for this lesson with a phrase of the answering paragraph before any ranking was run, besides the 16 plain questions of unit 1. A paragraph answers a question when it holds one of its phrases. Four of the 30:
+
+| question | a phrase of the paragraph that answers it |
+|---|---|
+| What does TEXTJOIN do? | TEXTJOIN("-",TRUE,B2,C2) does the same with any delimiter |
+| What does EOMONTH return? | EOMONTH(date, months) returns the last day of a month |
+| Which order item has a quantity of 20? | order item 6952, order 2075, quantity 20 |
+| What does DESCRIBE show? | DESCRIBE shows the type of each column |
+
+**Try it:** rank the pool three ways for each question, the cosine of the encoder (unit 1), the TF-IDF cosine and their fusion, and print the mean recall at 10: the share of a question's answer paragraphs that are among the 10 best. Then compare the fusion with each ranking question by question, and list the code questions whose answer the encoder does not place in its first 10.
+
+```python
+from scipy.stats import binomtest
+from sklearn.feature_extraction.text import TfidfVectorizer
+
+sparse_vec = TfidfVectorizer(sublinear_tf=True).fit(POOL)                     # the TF-IDF of lesson MLE23, learned from the pool's words
+SPOOL = sparse_vec.transform(POOL)
+
+
+def dense_scores(queries):
+    return emb.encode(queries) @ PV.T                                         # the cosine of unit 1, for every paragraph of the pool
+
+
+def sparse_scores(queries):
+    return (sparse_vec.transform(queries) @ SPOOL.T).toarray()                # the cosine of a question's word weights with each paragraph's
+
+
+def rrf_scores(rankings, k=60, depth=100):
+    """Reciprocal rank fusion: a paragraph gets 1 / (k + rank) from each ranking that holds it in its first `depth`, and the scores add up."""
+    fused = np.zeros(rankings[0].shape)
+    for scores in rankings:
+        ranks = np.argsort(np.argsort(-scores, axis=1, kind="stable"), axis=1, kind="stable") + 1        # rank 1 is the best paragraph
+        fused += np.where(ranks <= depth, 1.0 / (k + ranks), 0.0)
+    return fused
+
+
+def recall_at_10(scores, questions):
+    """For each question, the share of its answer paragraphs that are among the 10 best."""
+    return [len(set(np.argsort(-row, kind="stable")[:10].tolist()) & answer_paragraphs(phrases)) / len(answer_paragraphs(phrases)) for row, (_, phrases) in zip(scores, questions)]
+
+
+def first_rank(scores, questions):
+    """For each question, the rank of its best-placed answer paragraph."""
+    return [min(int(np.flatnonzero(np.argsort(-row, kind="stable") == i)[0]) + 1 for i in answer_paragraphs(phrases)) for row, (_, phrases) in zip(scores, questions)]
+
+
+for label, questions in [("code and name questions", CODE_QUESTIONS), ("plain questions", PLAIN_QUESTIONS)]:
+    asked = [question for question, _ in questions]
+    dense, sparse = dense_scores(asked), sparse_scores(asked)
+    hybrid = rrf_scores([dense, sparse])
+    recall = {"dense": recall_at_10(dense, questions), "sparse": recall_at_10(sparse, questions), "hybrid": recall_at_10(hybrid, questions)}
+    print(label, len(questions), {name: round(statistics.mean(values), 3) for name, values in recall.items()}, "mean recall at 10;", {name: sum(v == 1 for v in values) for name, values in recall.items()}, "questions found whole")
+    for other in ["dense", "sparse"]:
+        better = sum(h > o for h, o in zip(recall["hybrid"], recall[other]))
+        worse = sum(h < o for h, o in zip(recall["hybrid"], recall[other]))
+        print("   hybrid against", other, ": better on", better, "worse on", worse, "questions, exact sign test p =", round(binomtest(better, better + worse, 0.5).pvalue, 2) if better + worse else "none changed")
+    if label.startswith("code"):
+        ranks = {"dense": first_rank(dense, questions), "sparse": first_rank(sparse, questions), "hybrid": first_rank(hybrid, questions)}
+        for k, (question, _) in enumerate(questions):
+            if ranks["dense"][k] > 10:                                           # no answer paragraph among the dense search's 10 best
+                print("   ", question, "| rank of the first answer paragraph: dense", ranks["dense"][k], "sparse", ranks["sparse"][k], "hybrid", ranks["hybrid"][k])
+```
+
+**Predict:** Which ranking finds the largest share of the answer paragraphs on the code and name questions, and which on the plain questions?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+code and name questions 30 {'dense': 0.883, 'sparse': 0.8, 'hybrid': 0.95} mean recall at 10; {'dense': 26, 'sparse': 24, 'hybrid': 28} questions found whole
+   hybrid against dense : better on 2 worse on 0 questions, exact sign test p = 0.5
+   hybrid against sparse : better on 5 worse on 1 questions, exact sign test p = 0.22
+    What does TEXTJOIN do? | rank of the first answer paragraph: dense 32 sparse 3 hybrid 1
+    What does COUNTBLANK return for the customer_id column? | rank of the first answer paragraph: dense 46 sparse 21 hybrid 9
+    What does DESCRIBE show? | rank of the first answer paragraph: dense 44 sparse 69 hybrid 24
+plain questions 16 {'dense': 0.526, 'sparse': 0.427, 'hybrid': 0.458} mean recall at 10; {'dense': 6, 'sparse': 5, 'hybrid': 5} questions found whole
+   hybrid against dense : better on 2 worse on 3 questions, exact sign test p = 1.0
+   hybrid against sparse : better on 1 worse on 1 questions, exact sign test p = 1.0
+```
+
+</details>
+
+*Why:* 31 paragraphs answer the 30 code questions (one question has two) and 28 answer the 16 plain ones; the given cell of the notebook counts them. On the code and name questions the encoder finds 0.883 of the answer paragraphs in its top 10, the word ranking 0.800 and the fusion 0.950, which is 26, 24 and 28 of the 30 questions found whole. On this pool the meaning ranking lost less than the idea of this unit suggests, and the word ranking lost more. Three questions have no answer paragraph in the encoder's top 10: TEXTJOIN (rank 32), COUNTBLANK (46) and DESCRIBE (44). The word ranking places TEXTJOIN third and the fusion first; COUNTBLANK reaches rank 9 in the fusion; DESCRIBE stays outside the top 10 in all three (24 in the fusion). Against the encoder the fusion is better on 2 questions and worse on none, and against the word ranking better on 5 and worse on 1, which two or six questions of 30 cannot tell from luck (exact sign tests, p = 0.5 and 0.22). On the plain questions the order is encoder 0.526, fusion 0.458, words 0.427: the fusion sits between them, better than the encoder on 2 questions and worse on 3 (p = 1.0). So the fusion was never the lowest of the three, it did not clearly win on either set, and on plain questions it cost 0.068 against the encoder alone (from the printed means). These numbers come from one pool of 2,316 paragraphs, one encoder, the plain TF-IDF as the word ranking and questions written by us; whether the gap for codes grows on a larger pool was not tested.
+
+In symbols, for a paragraph $$d$$ and a set of rankings $$R$$,
+
+$$
+\text{RRF}(d) = \sum_{r \in R} \frac{1}{k + \text{rank}_r(d)}
+$$
+
+where $$\text{rank}_r(d)$$ is the place of $$d$$ in ranking $$r$$, starting at 1, and a paragraph outside the first 100 of a ranking adds nothing from it (the cell's `depth`, our choice; the paper's formula sums over all the rankings). With $$k = 60$$, the answer paragraph for TEXTJOIN, at rank 32 for the encoder and 3 for the words, scores $$1/92 + 1/63 = 0.0109 + 0.0159 = 0.0267$$ (arithmetic from the printed ranks); a paragraph that one ranking places first and the other does not place in its first 100 scores $$1/61 = 0.0164$$.
+
+<details>
+<summary>Why it works (optional, for the curious)</summary>
+
+**Why a re-ranker can fix an order.** A search that gives the question one vector and each paragraph one vector (a *bi-encoder*, in the Sentence Transformers documentation) encodes them separately, so the paragraph vectors are made once. A *cross-encoder* passes the question and one paragraph through the network together; the documentation says that this is why its performance is higher, that scoring thousands of pairs would be slow, and that a retriever should therefore pick the candidates (its example is 100) for the cross-encoder to re-rank. The cell below re-ranks the 20 best paragraphs of the hybrid ranking with `cross-encoder/ms-marco-MiniLM-L6-v2` and keeps the 10 best. Its model card gives the Apache 2.0 license and says it was trained on the MS MARCO passage ranking task; it is published by the Cross Encoder organization of the Sentence Transformers project and is about 90 MB.
+
+```python
+from sentence_transformers import CrossEncoder
+
+reranker = CrossEncoder("cross-encoder/ms-marco-MiniLM-L6-v2", revision="233902d25c440f23af6f7d6e94d2946bac0bee0a", device="cpu")
+for label, questions in [("code and name questions", CODE_QUESTIONS), ("plain questions", PLAIN_QUESTIONS)]:
+    asked = [question for question, _ in questions]
+    hybrid = rrf_scores([dense_scores(asked), sparse_scores(asked)])
+    reranked, start = np.full(hybrid.shape, -1e9), time.perf_counter()
+    for row, question in enumerate(asked):
+        top20 = np.argsort(-hybrid[row], kind="stable")[:20]                                 # the 20 best paragraphs of the hybrid ranking
+        reranked[row, top20] = reranker.predict([(question, POOL[i]) for i in top20], batch_size=20, show_progress_bar=False)
+    seconds = time.perf_counter() - start
+    ceiling = statistics.mean(len(set(np.argsort(-hybrid[row], kind="stable")[:20].tolist()) & answer_paragraphs(phrases)) / len(answer_paragraphs(phrases)) for row, (_, phrases) in enumerate(questions))
+    before, after = recall_at_10(hybrid, questions), recall_at_10(reranked, questions)
+    print(label, "hybrid", round(statistics.mean(before), 3), "reranked", round(statistics.mean(after), 3), "| the hybrid's top 20 hold", round(ceiling, 3),
+          "| better on", sum(a > b for a, b in zip(after, before)), "worse on", sum(a < b for a, b in zip(after, before)), "|", round(seconds), "seconds for", 20 * len(asked), "pairs")
+```
+
+```text
+code and name questions hybrid 0.95 reranked 0.95 | the hybrid's top 20 hold 0.95 | better on 0 worse on 0 | 52 seconds for 600 pairs
+plain questions hybrid 0.458 reranked 0.615 | the hybrid's top 20 hold 0.635 | better on 3 worse on 0 | 28 seconds for 320 pairs
+```
+
+Re-ranking cannot bring back a paragraph that the first ranking left out, so its ceiling is the share held by the top 20 (the second number of each line). On the code and name questions that ceiling equals the hybrid's own recall, and the re-ranker changed nothing. On the plain questions it raised the recall from 0.458 to 0.615, better on 3 questions and worse on none, a hint and not a finding (exact sign test p = 0.25). The seconds are for two CPU threads on a machine other jobs shared. This is one pool, 46 questions and one re-ranker.
+
+</details>
+
 <Aside type="tip" title="Remember">
 
 - Give a search one score on purpose: with unit-length vectors the dot product is the cosine and the distance gives the same order; with raw vectors the dot product mixes in length.
-- An approximate index is measured against exact search on the same vectors: recall at 10, and the share of the pool compared.
-- Recall against exact search says how well an index copies exact search, not whether the answer is found: that is another count.
+- An approximate index is measured against exact search on the same vectors, by recall at 10 and the share of the pool compared; that says how well it copies exact search, not whether the answer is found, which is another count.
 - Compare chunk sizes at one budget of tokens, not at one `k`.
 - Read the misses by the rank of the first chunk that holds the answer: a miss with the right lesson first is a chunking or ranking problem.
+- A ranking by words and a ranking by meaning fuse by ranks (reciprocal rank fusion); measure the fusion on code questions and on plain ones, since here it was never the lowest of the three and it won on neither set by more than luck.
 
 **Common trap:** recall measured with queries that are paragraphs of the pool. Each finds itself first, which inflates it.
 
