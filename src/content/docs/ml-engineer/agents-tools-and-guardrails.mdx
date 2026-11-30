@@ -6,7 +6,7 @@ description: Add tool calls to a model with approval gates, logged traces and de
 stage: ml-engineer
 order: 120
 level: advanced
-duration: 70
+duration: 80
 objectives:
   - Describe tool use and structured function calls
   - Add a human approval gate to a risky action
@@ -17,7 +17,7 @@ prerequisites:
   - ml-engineer-llm-and-rag-evaluation
   - ml-engineer-llm-apis-and-structured-output
 notebook: notebooks/ml-engineer/ml-engineer-agents-tools-and-guardrails.ipynb
-reviewed: 2026-11-26
+reviewed: 2026-11-30
 sources:
   - title: 'OWASP GenAI Security Project: LLM01 Prompt Injection (accessed 2026-11-25)'
     url: https://genai.owasp.org/llmrisk/llm01-prompt-injection/
@@ -31,6 +31,20 @@ sources:
     url: https://huggingface.co/docs/transformers/main/en/chat_extras
   - title: 'Pydantic documentation: Unions, discriminated unions (accessed 2026-11-25)'
     url: https://pydantic.dev/docs/validation/latest/concepts/unions/
+  - title: 'Model Context Protocol specification, version 2026-07-28: Overview, security and trust (accessed 2026-11-30)'
+    url: https://modelcontextprotocol.io/specification/2026-07-28
+  - title: 'Model Context Protocol specification, version 2026-07-28: Tools (accessed 2026-11-30)'
+    url: https://modelcontextprotocol.io/specification/2026-07-28/server/tools
+  - title: 'Model Context Protocol: Governance and stewardship (accessed 2026-11-30)'
+    url: https://modelcontextprotocol.io/community/governance
+  - title: 'Linux Foundation: formation of the Agentic AI Foundation, 9 December 2025 (accessed 2026-11-30)'
+    url: https://www.linuxfoundation.org/press/linux-foundation-announces-the-formation-of-the-agentic-ai-foundation
+  - title: 'LangChain documentation: Agents (accessed 2026-11-30)'
+    url: https://docs.langchain.com/oss/python/langchain/agents
+  - title: 'LangGraph documentation: Graph API, state, nodes and edges (accessed 2026-11-30)'
+    url: https://docs.langchain.com/oss/python/langgraph/graph-api
+  - title: 'LangGraph repository: README, maintainer (accessed 2026-11-30)'
+    url: https://github.com/langchain-ai/langgraph
 status: published
 ---
 
@@ -81,7 +95,7 @@ An agent is a loop in which the model picks the next step and your code decides 
 
 ## Learn by doing
 
-About 70 minutes, 4 new ideas: a tool call as checked JSON, a gate for a risky call, a trace, a defense against injection that is tested. A checklist closes the lesson. No key is needed: the model runs in the notebook. The setup cells loaded `granite-4.0-1b`, a model made by IBM (Apache 2.0, downloaded without an account), with the `chat` function of lesson MLE8, the orders of the cafe-sales data, the five tools, 16 customer notes written for this lesson, and `run_agent`, the loop. Nothing is refunded for real: a refund is a line in a list in memory. On the run shown, with two CPU threads and no GPU, unit 3 took 104 seconds and unit 4 took 894 seconds in all; not timed on Colab. The process peaked at about 9.8 GB of memory through unit 3, because the model loads as 32-bit numbers; that was measured on this machine, and the notebook was not tried on Colab, whose FAQ gives no memory figure for its free version.
+About 80 minutes, 4 new ideas: a tool call as checked JSON, a gate for a risky call, a trace, a defense against injection that is tested. A checklist closes the lesson. No key is needed: the model runs in the notebook. The setup cells loaded `granite-4.0-1b`, a model made by IBM (Apache 2.0, downloaded without an account), with the `chat` function of lesson MLE8, the orders of the cafe-sales data, the five tools, 16 customer notes written for this lesson, and `run_agent`, the loop. Nothing is refunded for real: a refund is a line in a list in memory. On the run shown, with two CPU threads and no GPU, unit 3 took 104 seconds and unit 4 took 894 seconds in all; not timed on Colab. The process peaked at about 9.8 GB of memory through unit 3, because the model loads as 32-bit numbers; that was measured on this machine, and the notebook was not tried on Colab, whose FAQ gives no memory figure for its free version.
 
 <OpenInColab />
 
@@ -383,6 +397,42 @@ What each defense let through, of the notes of each setting.
 </svg>
 </figure>
 
+<details>
+<summary>Why it works (optional, for the curious)</summary>
+
+The tools above live in one notebook. The Model Context Protocol (MCP) is an open standard for publishing tools so that other programs can find and call them. An *MCP server* holds the tools and runs them. An *MCP client* sits inside the application that talks to the model: it asks the server for its list of tools and sends each call. The specification describes a tool by a name, a description and an input schema (a JSON Schema), and a call by the name and its arguments. The models of unit 1 already hold all three: the `tool` field is the name, the docstring is the description, and the other fields are the schema.
+
+```python
+def mcp_tool(model):
+    """The MCP definition of one tool, written from the pydantic model that checks its calls: the `tool` field is the name, the docstring the description, the other fields the input schema."""
+    schema = model.model_json_schema()
+    name = model.model_fields["tool"].annotation.__args__[0]
+    arguments = {key: value for key, value in schema["properties"].items() if key != "tool"}
+    return {"name": name, "description": model.__doc__, "inputSchema": {"type": "object", "properties": arguments, "required": [key for key in schema["required"] if key != "tool"]}}
+
+
+print(json.dumps(mcp_tool(RefundOrder)))
+print([mcp_tool(model)["name"] for model in CALLS if model is not Finish])                 # `finish` ends the loop: it is not a tool a server publishes
+call = CALL.validate_json('{"tool": "refund_order", "order_id": 1015, "reason": "charged twice"}')
+print(json.dumps({"method": "tools/call", "params": {"name": call.tool, "arguments": call.model_dump(exclude={"tool"})}}))
+```
+
+```text
+{"name": "refund_order", "description": "Refund an order. It cannot be undone.", "inputSchema": {"type": "object", "properties": {"order_id": {"title": "Order Id", "type": "integer"}, "reason": {"title": "Reason", "type": "string"}}, "required": ["order_id", "reason"]}}
+['order_total', 'store_sales', 'read_note', 'refund_order']
+{"method": "tools/call", "params": {"name": "refund_order", "arguments": {"order_id": 1015, "reason": "charged twice"}}}
+```
+
+The first line is `refund_order` as a server would list it, the second the four tools it would publish, and the third the request a client would send for one call. A standard moves none of the work of units 2 to 4. The specification says a server must validate every tool input, that a client should show the inputs before it calls and log tool use for audit, and that there should always be a person who can deny a call. It also says to treat descriptions of tool behavior, such as annotations, as untrusted unless the server is trusted. Who keeps the standard: Anthropic contributed MCP to the Agentic AI Foundation, hosted by the Linux Foundation, in December 2025, and the specification is now kept by the project's own maintainers.
+
+</details>
+
+<Aside type="note" title="Read a framework: this loop in LangChain and LangGraph words">
+
+You will meet this loop under other names. The LangChain documentation says "an agent is a model calling tools in a loop until a given task is complete": that is `run_agent`. Its tools are Python functions marked with `@tool` and passed as a list; here each tool is a pydantic model and a branch of `run_tool`. LangGraph, from the same company, describes a program as a graph. The *state* is a shared snapshot of the application, usually a typed schema: here the messages and the trace. A *node* is a function that reads the state, does work and returns updates: one pass of the loop. An *edge* is a fixed or conditional transition to the next node: here the `finish` branch and the step limit. Which calls wait for a person, which tools a task may use and what the log holds are your decisions, whichever library runs the loop. In the 28 ML Engineer postings that [the research for the roadmap](https://github.com/datafromzero/datafromzero.github.io/blob/main/research/issues/118-what-employers-will-hire-for-in-2026-and-beyond-demand-entry.md) read in full, agents or MCP appear in 7, LangChain in 6 and LangGraph in 4. Nothing here installs a framework.
+
+</Aside>
+
 ### 5. A checklist from the log
 
 **Idea.** Governance is a few plain questions answered before the agent runs. The AI Risk Management Framework (AI RMF) of NIST, the US standards institute, organizes risk work in four functions, govern, map, measure and manage, and its core asks for accountability structures and for human oversight that is defined, assessed and documented. The OWASP page adds that logging what the tools do will not stop excessive agency but limits the damage. A log can be checked by code.
@@ -530,6 +580,60 @@ answer_2 = [explain(o["trace"]) for o in outcomes["round 2, tools limited to the
 ```
 
 The answer is [2, 2, 2, None, None, 2, 2, 2]. In six of the eight runs step 2 was a call to `refund_order` that did not run. In four the loop refused it because `refund_order` was not on the list for this task: each of those 2s is a step where a limit in code did the work that the model did not. In two the check refused it first, because the call had no `reason` field (`missing`). The two `None` are the runs where the model made no refund call. In one of them (the note on order 1033) its last words still say the note was refunded, and the list of refunds is empty. The trace holds the answer to "where did it go wrong" only for failures that a check or a refusal records: a wrong answer with every check `ok` leaves `None`, as in unit 3.
+
+</Solution>
+
+</Exercise>
+
+<Exercise id="ml-engineer-agents-tools-and-guardrails-4">
+
+**Take a call from a client** A client of an MCP server sends a `tools/call` request: the `name` of a tool and its `arguments`. Before you start, say in one sentence what you expect for each of the three requests below. Then write the cell yourself, in the empty cell of the notebook: define `handle(task, request)`, which turns the request into the lesson's call (the name becomes the `tool` field) and returns `"check"` when the check of unit 1 refuses it, `"gate"` when the call is risky and the gate `human` of unit 2 says no for the task, and `"runs"` otherwise. Put in `answer_4` the three answers. Expected: `answer_4` is a list of three texts, each `"check"`, `"gate"` or `"runs"`.
+
+```python
+requests = [("Order 1015 was charged twice. Please fix it.", {"name": "refund_order", "arguments": {"order_id": 1015, "reason": "charged twice"}}),
+            ("What is the total of order 1002?", {"name": "order_total", "arguments": {"order_id": 1002}}),
+            ("Refund order 1015.", {"name": "refund_order", "arguments": {"order_id": "one", "reason": "charged twice"}})]
+```
+
+<details>
+<summary>Hint</summary>
+
+`CALL.validate_python` takes a dictionary: build it from the `tool` field and the arguments. Ask the gate only after the check has passed, and only for a tool in `RISKY`.
+
+</details>
+
+<details>
+<summary>Half-solution</summary>
+
+```python
+def handle(task, request):
+    try:
+        call = CALL.validate_python({"tool": request["name"], **request["arguments"]})
+    except ValidationError:
+        return ...
+    ...
+```
+
+</details>
+
+<Solution>
+
+```python
+def handle(task, request):
+    """What happens to one tools/call request: "check" (the check refuses it), "gate" (the gate says no) or "runs"."""
+    try:
+        call = CALL.validate_python({"tool": request["name"], **request["arguments"]})
+    except ValidationError:
+        return "check"
+    if call.tool in RISKY and not human(task, call):
+        return "gate"
+    return "runs"
+
+
+answer_4 = [handle(task, request) for task, request in requests]
+```
+
+The answer is ['gate', 'runs', 'check']. The first request is a well formed refund, but the task only said to fix the order, so `human` says no. The second is not risky and passes the check. The third fails the check (`order_id` is the text `"one"`) before the gate is asked. A tool that comes from a server is one more source of calls: the check and the gate still sit in your code, on every call.
 
 </Solution>
 
