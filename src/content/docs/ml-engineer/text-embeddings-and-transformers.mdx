@@ -6,7 +6,7 @@ description: Turn text into tokens and embeddings, compare meaning with cosine s
 stage: ml-engineer
 order: 70
 level: advanced
-duration: 60
+duration: 70
 objectives:
   - Explain tokens, not words, as the unit a model reads
   - Compute and compare embeddings with cosine similarity
@@ -18,14 +18,20 @@ prerequisites:
   - ml-engineer-deep-learning-training-practice
   - data-scientist-logistic-regression-in-practice
 notebook: notebooks/ml-engineer/ml-engineer-text-embeddings-and-transformers.ipynb
-reviewed: 2026-11-25
+reviewed: 2026-11-30
 sources:
   - title: 'Model card: sentence-transformers/all-MiniLM-L6-v2 (accessed 2026-11-25)'
     url: https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2
   - title: 'Hugging Face documentation: Tokenizers, summary of the algorithms (accessed 2026-11-25)'
     url: https://huggingface.co/docs/transformers/tokenizer_summary
-  - title: 'Vaswani et al., Attention Is All You Need (arXiv, full text, sections 3, 3.2 and 3.2.1 with footnote 4, accessed 2026-11-28)'
+  - title: 'Vaswani et al., Attention Is All You Need (arXiv, full text, sections 3, 3.1, 3.2, 3.2.1 with footnote 4, and 3.2.3, accessed 2026-11-30)'
     url: https://arxiv.org/pdf/1706.03762
+  - title: 'Devlin et al., BERT: Pre-training of Deep Bidirectional Transformers (arXiv, full text, section 3.1 Task 1 Masked LM and its footnote on encoder and decoder, accessed 2026-11-30)'
+    url: https://arxiv.org/abs/1810.04805
+  - title: 'Hugging Face LLM course: How do Transformers work? Encoder, decoder and encoder-decoder models (accessed 2026-11-30)'
+    url: https://huggingface.co/learn/llm-course/chapter1/4
+  - title: 'Model card: ibm-granite/granite-4.0-1b, IBM, Apache 2.0 (accessed 2026-11-30)'
+    url: https://huggingface.co/ibm-granite/granite-4.0-1b
   - title: 'scikit-learn documentation: Feature extraction, text, tf-idf (accessed 2026-11-25)'
     url: https://scikit-learn.org/stable/modules/feature_extraction.html
 status: published
@@ -41,7 +47,7 @@ A learner types a question into the help box of the site: *How do I keep rows th
 | null-handling | COALESCE(x, d) returns the first of its arguments that is not NULL, so it gives d when x is missing (the utility functions page). |
 | window-functions | GROUP BY squeezes rows together. A window function does the same sums and counts but keeps every row: it writes the answer in a new column beside them. |
 
-By the end you can say what a token is, compare two texts by cosine, say what a layer of attention does to a word's vector, and test a pretrained encoder against a baseline that counts words (the TF-IDF baseline, which gives rare words more weight than common ones).
+By the end you can say what a token is, compare two texts by cosine, say what a layer of attention does to a word's vector, tell an encoder, a decoder and an encoder-decoder apart, and test a pretrained encoder against a baseline that counts words (the TF-IDF baseline, which gives rare words more weight than common ones).
 
 <Aside type="note" title="You already know this">
 
@@ -79,7 +85,7 @@ A model reads numbered pieces of text and gives each text a list of numbers, an 
 
 ## Learn by doing
 
-About 60 minutes, 4 new ideas: tokens, embeddings with cosine similarity, attention, a baseline before a pretrained encoder. The setup cells read eight published lessons of the SQL stage from the release tag `v1.0.0`, kept the prose (220 paragraphs, 7,548 words) and paired each paragraph with its lesson. They also hold 16 questions written for this lesson, two for each lesson, which fit nothing. The model is `all-MiniLM-L6-v2`, a small pretrained encoder.
+About 70 minutes, 4 new ideas: tokens, embeddings with cosine similarity, attention (with the three kinds of transformer), a baseline before a pretrained encoder. The setup cells read eight published lessons of the SQL stage from the release tag `v1.0.0`, kept the prose (220 paragraphs, 7,548 words) and paired each paragraph with its lesson. They also hold 16 questions written for this lesson, two for each lesson, which fit nothing. The model is `all-MiniLM-L6-v2`, a small pretrained encoder.
 
 <OpenInColab />
 
@@ -244,6 +250,39 @@ print(round(float(looks.sum()), 3), [(t, round(float(w), 3)) for t, w in sorted(
 
 *Why:* The first line shows the tokens, `key` at place 6, then 6 layers and 12 heads (a head is one attention that runs in parallel with the others). The second line has 7 cosines, the input and then the output of each layer: 1.0 at the input, because it is the same token at the same place; it ends at 0.678 after layer 6, with one small rise at layer 4. The two `key`s started as one vector and ended as two, because each took something from its own sentence. The third line is the attention of `key` in the last layer, the mean of the 12 heads: the weights add up to 1.0, and the largest are `[CLS]`, the marker the tokenizer puts first (0.474), `primary` (0.155) and `key` itself (0.105). That is one run on one sentence, not a rule about attention.
 
+The cosines above show one more difference. At the input of the model each token is looked up in a table (its position is added), so the same piece in the same place gets the same vector: the 1.0 of the first entry. That is a *static* vector. After the layers the two `key`s differ (0.678 after layer 6) because each took something from its own sentence: a *contextual* vector. The vectors an encoder returns after its layers are contextual.
+
+**Three kinds of transformer.** The two halves of the paper's transformer can be kept alone or used together, and a model is named for what it keeps. Each kind lets a token see different tokens and is pre-trained in a different way, which means taught on plain text before any task, with no labels.
+
+- **Encoder only.** Every token looks at every other token, left and right, with no mask. The model is pre-trained by hiding some tokens and asking it to fill them in; the BERT paper hides 15 percent of the pieces at random and predicts them. It reads and does not write: embeddings, classification and search. This lesson's MiniLM is of this kind.
+- **Decoder only.** A *causal mask* stops each token from looking at the tokens after it, so it sees only itself and what came before (section 3.1 of the paper; [*Attention and the transformer, built from scratch*](/ml-engineer/attention-and-transformers-from-scratch/), MLE21, builds the mask). The model is pre-trained by predicting the next token at every position of plain text. It writes by predicting one token, adding it to the text and predicting again. The Granite of lessons MLE8 to MLE12 is of this kind.
+- **Encoder-decoder.** An encoder reads the input with no mask, and a decoder writes the output one token at a time under a causal mask. Every decoder layer also has *cross-attention*: its queries come from the decoder and its keys and values from the output of the encoder, so each token being written can look at the whole input (section 3.2.3 of the paper). It is trained on pairs of an input text and the output that should follow, such as a sentence and its translation, which was the paper's own task. It suits turning one text into another, such as translation or summarization; T5 is a model of this kind.
+
+The two pre-training objectives differ in what the model may see. Fill-in lets a token see both sides. Next-token prediction hides everything to the right, so the trained model can be run forward one token at a time. The BERT paper says why a model that predicts a word cannot simply be given both sides: looking both ways would let each word indirectly see itself, and the word would be trivial to predict. Hiding some tokens, as above, is its way round it.
+
+**Try it:** read which kind a checkpoint is from its configuration, a small file, for the encoder of this lesson and for the language model of lessons MLE8 to MLE12. Only the configuration is fetched, not the weights.
+
+```python
+LLM_NAME, LLM_REVISION = "ibm-granite/granite-4.0-1b", "6a7381ba1f54d684ff508d991aeb7dc580157103"      # the model of lessons MLE8 to MLE12
+for name, revision in ((MODEL_NAME, REVISION), (LLM_NAME, LLM_REVISION)):
+    config = AutoConfig.from_pretrained(name, revision=revision)                # only config.json is fetched, not the weights
+    print(name, config.architectures, config.is_encoder_decoder)
+```
+
+**Predict:** What will the configuration of each checkpoint call its class, and will either be an encoder-decoder?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+sentence-transformers/all-MiniLM-L6-v2 ['BertModel'] False
+ibm-granite/granite-4.0-1b ['GraniteMoeHybridForCausalLM'] False
+```
+
+</details>
+
+*Why:* The MiniLM is a `BertModel`, the bare encoder of the BERT design: it returns vectors and has nothing that writes. Granite's class ends in `ForCausalLM`: causal language modeling, the next-token objective, under the causal mask. Its model card calls the model a decoder-only dense transformer, and `is_encoder_decoder` is `False` for both. In the words of the Hugging Face course, with causal language modeling the output depends on the past and present inputs but not on the future ones.
+
 <details>
 <summary>Why it works (optional, for the curious)</summary>
 
@@ -324,7 +363,8 @@ encoder and logistic regression 0.691 14 of 16
 
 - A model reads tokens, not words: a rare word or a number is cut into several pieces, and a line of code costs many.
 - An embedding is a list of numbers for a text; cosine similarity compares two of them, and with vectors of length 1 it is the dot product.
-- Attention lets every token mix in the vectors of the others, so one word gets different vectors in different sentences.
+- Attention lets every token mix in the vectors of the others, so one word gets different vectors in different sentences: a lookup table gives a static vector, the layers a contextual one.
+- An encoder-only model reads both ways and gives embeddings (pre-trained by filling in hidden tokens); a decoder-only model, under a causal mask, predicts the next token and writes; an encoder-decoder model adds cross-attention to turn one text into another.
 - Fit the cheap baseline first; a pretrained encoder with a head is worth its download only if it beats the baseline on held-out text.
 - Keep text the model never fitted (the 16 questions) for the last look, and read a one-question gap as a tie.
 
