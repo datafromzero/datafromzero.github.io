@@ -306,4 +306,4 @@ The author of this case knew you would use AI, so this is the answer key for the
 
 </details>
 
-That is the end of the ML Engineer main path. The optional deep dive that follows starts with *Convolutional networks and images* (MLE20).
+That is the end of the ML Engineer main path. The optional deep dive that follows starts with [*Convolutional networks and images*](/ml-engineer/cnns-and-images/) (MLE20).
