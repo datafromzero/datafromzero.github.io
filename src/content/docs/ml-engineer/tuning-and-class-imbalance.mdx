@@ -6,12 +6,12 @@ description: Search settings with cross-validation, handle rare positive classes
 stage: ml-engineer
 order: 40
 level: advanced
-duration: 70
+duration: 65
 objectives:
   - Run a grid or random search with cross-validation
   - Keep a final test set untouched
   - Apply class weights or resampling and compare them with a threshold change
-  - Read a precision-recall curve and check that chances stay calibrated after class weights
+  - Read a precision-recall curve and a ROC curve for a rare outcome
   - Report the tuned result next to the baseline
 prerequisites:
   - ml-engineer-sklearn-pipelines-and-column-transformers
@@ -47,13 +47,13 @@ The retention team can contact a few people each week and wants the ones most li
 | stayed | 8,120 | 89.8% |
 | churned | 924 | 10.2% |
 
-By the end you can search settings with the same folds, report a tuned result against its baseline on a test part scored once, compare weights with a cut on a precision-recall curve, check that weighted chances are still chances, and resample without leaking.
+By the end you can search settings with the same folds, report a tuned result against its baseline on a test part scored once, compare weights with a cut on a precision-recall curve and a ROC curve, and resample without leaking.
 
 <Aside type="note" title="You already know this">
 
 **Match.** In [*Overfitting and cross-validation*](/data-scientist/cross-validation-and-overfitting/) (DS5) a tree was tuned over 56 settings and the best cross-validated score was higher than its test score. A search here is the same loop, run for you.
 
-**Diverge.** There the classes were close to even. When one is rare, accuracy and ROC AUC hide what the team cares about, and a new set of choices appears: the metric, the cut and the rows.
+**Diverge.** There the classes were close to even. When one is rare, accuracy and <Term id="glossary-auc">ROC AUC</Term> hide what the team cares about, and a new set of choices appears: the metric, the cut and the rows.
 
 </Aside>
 
@@ -85,7 +85,7 @@ Tuning is a loop of fit and score over settings on the same folds: the best scor
 
 ## Learn by doing
 
-About 70 minutes, 4 new ideas: a search, a baseline and a test part, weights against a cut, resampling inside the folds. The setup cells built the table of lesson DS3, the rare sample of the question and its split (6,783 training and 2,261 test people), and a `build(model)` function that puts one-hot text columns and scaled numbers in front of any model, as in lesson MLE1.
+About 65 minutes, 4 new ideas: a search, a baseline and a test part, weights against a cut, resampling inside the folds. The setup cells built the table of lesson DS3, the rare sample of the question and its split (6,783 training and 2,261 test people), and a `build(model)` function that puts one-hot text columns and scaled numbers in front of any model, as in lesson MLE1.
 
 <OpenInColab />
 
@@ -307,6 +307,8 @@ for label, p, c in (("balanced, cut 0.5", chances["balanced"], 0.5), ("plain, cu
     flagged = p >= c
     print(label, round(float(recall_score(y_val, flagged)), 3), round(float(precision_score(y_val, flagged)), 3), round(float(flagged[stayed].mean()), 3), int(flagged.sum()))
 print(len(y_val), int(y_val.sum()))
+for label in ("plain", "balanced"):                                              # ROC AUC and average precision of each model on these people
+    print(label, round(float(roc_auc_score(y_val, chances[label])), 3), round(float(average_precision_score(y_val, chances[label])), 3))
 ```
 
 **Predict:** Both routes catch 56.6 percent of the churners. On the curves of the plain model, will the balanced model at 0.5 and the plain model at 0.104 stand far apart or nearly on one spot?
@@ -318,11 +320,13 @@ print(len(y_val), int(y_val.sum()))
 balanced, cut 0.5 0.566 0.16 0.337 612
 plain, cut 0.104 0.566 0.167 0.322 588
 1696 173
+plain 0.686 0.21
+balanced 0.682 0.209
 ```
 
 </details>
 
-*Why:* Each of the first two lines gives the recall, the precision, the false positive rate and the number of people flagged; the last line is the validation people and the churners among them. The two points differ by 0.007 in precision and 0.015 in false positive rate, so they are almost one spot, and the curve of the plain model stands for both. Weights change the scale of the chances far more than the order of the people: the next run prints a ROC AUC of 0.686 for the plain model and 0.682 for the balanced one.
+*Why:* Each of the first two lines gives the recall, the precision, the false positive rate and the number of people flagged; the third line is the validation people and the churners among them, and the last two are each model's ROC AUC and average precision. The two points differ by 0.007 in precision and 0.015 in false positive rate, so they are almost one spot, and the curve of the plain model stands for both. Weights change the scale of the chances far more than the order of the people: the ROC AUC is 0.686 for the plain model and 0.682 for the balanced one, and the average precision 0.210 and 0.209.
 
 The figure shows what one number hides. The ROC curve bows above the diagonal, and the plain model's cut of 0.104 flags 32.2 percent of the people who stayed to catch 56.6 percent of the churners, which reads as a fair catch. The precision-recall curve shows what it costs: of the 588 flagged, 98 churned (precision 0.167, 1.6 times the flat guess of 0.102) and 490 did not. The 1,523 people who stayed outnumber the 173 churners about nine to one, so a modest false positive rate is still many people. For a rare outcome read the precision-recall curve first; scikit-learn's page calls it a useful measure when the classes are very imbalanced.
 
@@ -385,11 +389,22 @@ The curves of the plain model, with the two routes marked:
 </svg>
 </figure>
 
-**Do the chances stay chances?** A model is *calibrated* when, among the people it gives a chance of about 0.3, about 30 percent have the outcome: the bins of [*Logistic regression: predicting yes or no*](/data-scientist/logistic-regression-in-practice/#3-can-the-chances-be-read-as-chances) (DS4). A cost cut, such as the one sixth of [*Choosing a metric*](/core/metrics-and-error-costs/) (C21), reads each chance as a chance, so check before you use one. `class_weight="balanced"` makes a churner count about nine times as much in the fit, as if churners were half the people, and the chances it returns belong to that world. `CalibratedClassifierCV` is the repair: for each of five splits (`cv=5`) it fits a copy of the model on four fifths of the rows and a small correction curve on the fifth left out, then it averages the five. The correction with `method="sigmoid"`, the default, is a logistic regression of the label on the model's score.
+The curves do not say whether the weighted chances are still chances. The box below checks.
 
-**Try it:** bin the validation chances of the plain, the balanced and the repaired model, as in DS4.
+<details>
+<summary>Why it works (optional, for the curious)</summary>
+
+A model is *calibrated* when, among the people it gives a chance of about 0.3, about 30 percent have the outcome: the bins of [*Logistic regression: predicting yes or no*](/data-scientist/logistic-regression-in-practice/#3-can-the-chances-be-read-as-chances) (DS4). A cost cut such as the one sixth of [*Choosing a metric*](/core/metrics-and-error-costs/) (C21) reads each chance as a chance.
+
+`class_weight="balanced"` weights a churner 4.891 and a person who stayed 0.557, a ratio of 8.78: as if each churner were seen that many times. My reasoning, not a quoted rule: the fit then thinks churn is that much more common, so it multiplies the *odds* of churn (the chance over one minus the chance) by about 8.78. The first line of output checks it: person by person, the balanced odds over the plain odds have a median of 8.74 (5th to 95th percentile 8.16 to 9.35). So the mean balanced chance is 0.447 against the 0.102 who churned, and the cut of one sixth flags 1,597 of 1,696 people, against 219 for the plain model.
+
+`CalibratedClassifierCV` repairs it: five times it fits a copy of the model on four fifths of the rows and a correction on the rest, and it averages the five (scikit-learn page). Its default, `method="sigmoid"`, is a logistic regression of the label on the model's score; the page warns that it can struggle on highly imbalanced problems, so the bins decide. Here the mean is 0.102 again, the bins match their shares, and the order barely moves: ROC AUC 0.683 against 0.682. One split of one table.
 
 ```python
+w = len(y_fit) / (2 * np.bincount(y_fit))                       # the weights of class_weight="balanced": one for each class
+odds = lambda p: p / (1 - p)
+ratio = odds(chances["balanced"]) / odds(chances["plain"])       # for each person: how many times the weights multiplied the odds
+print([round(float(v), 3) for v in w], round(float(w[1] / w[0]), 2), np.round(np.percentile(ratio, [5, 50, 95]), 2))
 repair = CalibratedClassifierCV(build(LogisticRegression(max_iter=1000, class_weight="balanced")), method="sigmoid", cv=5).fit(X_fit, y_fit)
 chances["calibrated"] = repair.predict_proba(X_val)[:, 1]
 print("churned", round(float(y_val.mean()), 3))
@@ -402,12 +417,8 @@ for label in ("balanced", "calibrated"):
     print(table.groupby("bin", observed=True).agg(people=("churned", "size"), mean_chance=("chance", "mean"), share_churned=("churned", "mean")).round(3).to_string())
 ```
 
-**Predict:** The validation people are 10.2 percent churners. Will the balanced model's mean chance be near that share or far from it? In its highest bin of chances, from 0.6 to 1.0, will the share who really churned be near the mean chance or far below it? And after the repair, will the order of the people, measured by the ROC AUC, change a lot?
-
-<details>
-<summary>Reveal the result</summary>
-
 ```text
+[0.557, 4.891] 8.78 [8.16 8.74 9.35]
 churned 0.102
 plain 0.102 219 0.686 0.21
 balanced 0.447 1597 0.682 0.209
@@ -429,10 +440,6 @@ bin
 ```
 
 </details>
-
-*Why:* The first line is the share of churners. Each of the next three lines gives the mean chance, the number of people flagged at a chance of at least one sixth, the ROC AUC and the average precision. The plain model's mean chance, 0.102, is the share who churned. The balanced model's is 0.447, more than four times as high, and its bins agree: the 256 people it rates 0.742 on average churned at 0.219. Over 20 other validation parts (seeds 100 to 119) its mean chance ran from 0.435 to 0.459 against a share of 0.102 in each. The same cut of one sixth flags 219 people with the plain model and 1,597 of the 1,696 (94 percent) with the balanced one, so a cost cut cannot be read off weighted chances. Weights stay good for ranking and for a cut chosen on a validation part, as above; what they spoil is the reading of a number as a chance.
-
-After the repair the mean chance is 0.102 again, the bins sit near their shares (0.267 against 0.242 in the top bin, 0.062 against 0.066 in the lowest) and the cut of one sixth flags 218 people, as it did for the plain model. The order barely moved: a ROC AUC of 0.683 against 0.682, and 0.209 average precision for both. Calibration repairs the scale of the chances, not the ranking. The repair was fitted on the fitting people only and these bins hold people it has not seen; the balanced model's two lowest bins hold 34 and 94 people, so read them as rough. The scikit-learn page warns that the sigmoid method can be a problem for highly imbalanced classification, where outputs do not have equal variance; here the bins are the evidence, and they agree. There are two ways to get chances you can read: fit without weights and move the cut, as the plain model did, or keep the weights and repair them.
 
 ### 4. Resample inside the folds
 
@@ -555,7 +562,6 @@ One fold of each route:
 - A search loops over settings on the same folds and refits the winner; its best score is the highest of several noisy ones.
 - Report a tuned model next to the flat guess and the default setting; for a rare outcome the flat guess of average precision is the share of positives.
 - Class weights and a moved cut both trade recall for precision; the cut can be changed after the fit. For a rare outcome read the precision-recall curve beside the flat guess.
-- Class weights lift the chances far above the base rate. Before a cost cut reads a chance as a chance, bin the chances; `CalibratedClassifierCV` repairs the scale and leaves the order.
 - Copy or drop rows only in the fitting part of each fold.
 - Score the test part once, after every choice is made.
 
@@ -660,19 +666,18 @@ answer_2 = int(y_test.to_numpy()[top].sum())
 
 <Exercise id="ml-engineer-tuning-and-class-imbalance-3">
 
-**Spot the flaw.** A colleague fits the balanced model on the training rows and estimates how many people of the test part will churn as the sum of its chances: `answer_3 = round(float(balanced_all.predict_proba(X_test)[:, 1].sum()))`. The test part holds a known number of churners, `int(y_test.sum())`. Change the model, not the test part, so that the estimate is close to it, and put the rounded estimate in `answer_3`. Expected: `answer_3` is a whole number.
+**Spot the flaw.** A colleague reads the ROC curve of unit 3: "the plain model catches 56.6 percent of the churners at its cut of 0.104, so 56.6 percent of the people we flag will churn." Check it on the test part: the people whose chance from `plain_lr` is at least `cut` are flagged. Put in `answer_3` the share of the flagged people who really churned, rounded to 3 decimals. Expected: `answer_3` is a number between 0 and 1.
 
 ```python
-balanced_all = build(LogisticRegression(max_iter=1000, class_weight="balanced")).fit(X_train, y_train)
-answer_3 = round(float(balanced_all.predict_proba(X_test)[:, 1].sum()))     # colleague: "the chances add up to the churners to expect"
-print(answer_3, int(y_test.sum()))
-# change the model so that the estimate is close to the number of churners
+flagged_test = plain_lr.predict_proba(X_test)[:, 1] >= cut                      # given: the people flagged on the test part
+print(int(flagged_test.sum()), round(float(recall_score(y_test, flagged_test)), 3))
+answer_3 = None  # replace None with the share of the flagged people who churned, rounded to 3 decimals
 ```
 
 <details>
 <summary>Hint</summary>
 
-Which of the two models gives chances that match how often people churn in the rows it learned from?
+The colleague read the vertical axis of the ROC curve, the recall. The question asks for the other share: of the flagged people, how many churned. Which function of scikit-learn gives it?
 
 </details>
 
@@ -680,8 +685,7 @@ Which of the two models gives chances that match how often people churn in the r
 <summary>Half-solution</summary>
 
 ```python
-plain_all = build(LogisticRegression(max_iter=1000)).fit(X_train, y_train)
-answer_3 = round(float(plain_all.predict_proba(X_test)[:, 1].sum()))
+answer_3 = round(float(...(y_test, flagged_test)), 3)
 ```
 
 </details>
@@ -689,17 +693,16 @@ answer_3 = round(float(plain_all.predict_proba(X_test)[:, 1].sum()))
 <Solution>
 
 ```python
-plain_all = build(LogisticRegression(max_iter=1000)).fit(X_train, y_train)
-answer_3 = round(float(plain_all.predict_proba(X_test)[:, 1].sum()))
+answer_3 = round(float(precision_score(y_test, flagged_test)), 3)
 ```
 
-The plain model's chances add up to 235, close to the 231 churners of the test part. The balanced model weights each churner about nine times more, so its chances are pushed up and add up to 1,021: good for ranking people and for flagging at a cut, wrong as a chance. A cost rule that needs the real chance of churning needs the plain model's chances, or chances corrected afterwards.
+828 of the 2,261 test people are flagged and 129 of them churned: 0.156 of the flagged, not 0.566. The recall on the test part is 0.558 (129 of the 231 churners): the colleague read the vertical axis of the ROC curve. The share of the flagged who churned is the precision, and the precision-recall curve is the one that shows it: 0.156 is about one and a half times the flat guess of 0.102.
 
 </Solution>
 
 </Exercise>
 
-**Can you do it?** *I can run a search over a pipeline with the same folds, report a tuned result beside its baseline on a test part scored once, compare class weights with a moved cut, and resample only inside the folds.*
-Test: Exercise ml-engineer-tuning-and-class-imbalance-2, done from the notebook without opening the hints.
+**Can you do it?** *I can run a search over a pipeline with the same folds, report a tuned result beside its baseline on a test part scored once, compare class weights with a moved cut on a precision-recall curve and a ROC curve, and resample only inside the folds.*
+Test: Exercises ml-engineer-tuning-and-class-imbalance-2 and ml-engineer-tuning-and-class-imbalance-3, done from the notebook without opening the hints.
 
-The pattern to remember: **search on the folds, compare with a baseline, move the cut after the fit, and copy rows only inside the fold.** The next lesson, *Neural networks and the training loop* (MLE5), trains a small network in PyTorch (a Python library for neural networks) on the same table.
+The pattern to remember: **search on the folds, compare with a baseline, move the cut after the fit and read it on the precision-recall curve, and copy rows only inside the fold.** The next lesson, *Neural networks and the training loop* (MLE5), trains a small network in PyTorch (a Python library for neural networks) on the same table.
