@@ -3,6 +3,8 @@ title: "Data Scientist: all lessons"
 description: Every Data Scientist lesson in the order to study them, with your done ticks.
 ---
 
+Want the whole field on one page? The [Data Scientist roadmap](/roadmaps/data-scientist/) lists every topic of this career with a short note on each.
+
 ## What you finish with
 
 **There is no certificate.** datafromzero gives no verified certificate: it has no accounts, so it cannot check who finished. This is the message of the author of the site to every learner:

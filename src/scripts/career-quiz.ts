@@ -1,7 +1,7 @@
 // The career quiz (/career-quiz/, SPEC D33): the one script on that page besides the taskbar's. Owner-approved
 // exception: under 4 KB gzipped, vanilla, no library, no GSAP. It scores on submit (the browser's own required
 // check makes sure every question has an answer), writes the result into a polite live region and moves focus
-// to its heading. Nothing is stored (no localStorage, no cookies) and nothing is sent: the form never submits.
+// to its heading, with a link to each suggested career's roadmap page. Nothing is stored (no localStorage, no cookies) and nothing is sent: the form never submits.
 import { parseWeights, rank, type Career } from '../lib/career-quiz-score.ts';
 
 interface Copy {
@@ -13,6 +13,8 @@ interface Copy {
 	and: string;
 	because: string;
 	second: string;
+	map: string;
+	roadmaps: Record<Career, string>;
 }
 
 const form = document.querySelector<HTMLFormElement>('#cq-form');
@@ -24,6 +26,7 @@ if (form && result) {
 	const why = result.querySelector<HTMLElement>('.cq-why')!;
 	const because = result.querySelector<HTMLElement>('.cq-because')!;
 	const second = result.querySelector<HTMLElement>('.cq-second')!;
+	const map = result.querySelector<HTMLElement>('.cq-map')!;
 	const list = (cs: Career[], of: Record<Career, string>) => cs.map((c) => of[c]).join(copy.and);
 
 	form.querySelector<HTMLElement>('.cq-actions')!.hidden = false;
@@ -36,6 +39,14 @@ if (form && result) {
 		because.textContent = copy.because.replace('{}', list(top, copy.themes));
 		second.hidden = !next.length;
 		second.textContent = copy.second.replace('{}', list(next, copy.names));
+		// each suggested career links to its roadmap page (D71)
+		map.replaceChildren(copy.map);
+		top.forEach((c, i) => {
+			const a = document.createElement('a');
+			a.href = copy.roadmaps[c];
+			a.textContent = copy.names[c] + ' roadmap';
+			map.append(i ? copy.and : '', a);
+		});
 		result.hidden = false;
 		// the result's top in view, below Starlight's header (its scroll-margin), and focus on its heading
 		heading.focus({ preventScroll: true });

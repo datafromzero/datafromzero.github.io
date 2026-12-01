@@ -8,7 +8,7 @@
  * and ch. 22 "Single-Source Shortest Paths" (shortest paths in a DAG §22.2, used for longest layers).
  */
 
-export type NodeKind = 'lesson' | 'reference' | 'glossary';
+export type NodeKind = 'lesson' | 'case-study' | 'reference' | 'glossary';
 
 export interface GraphNode {
 	id: string;
@@ -41,7 +41,7 @@ export function referenceErrors(nodes: GraphNode[], sources: GraphNode[] = nodes
 	// (all locales) has its references checked.
 	for (const n of nodes) {
 		if (n.kind === 'lesson') lessons.set(n.id, n);
-		else seeAlso.add(n.id); // see_also may point to reference entries and glossary terms only (SPEC §5.2)
+		else if (n.kind !== 'case-study') seeAlso.add(n.id); // see_also may point to reference entries and glossary terms only (SPEC §5.2)
 	}
 	for (const n of sources) {
 		const missing = (field: string, ids: string[] | undefined, known: { has(id: string): boolean }, what: string) => {
@@ -62,6 +62,11 @@ export function referenceErrors(nodes: GraphNode[], sources: GraphNode[] = nodes
 				errors.push(line(n.file, '`replaced_by` is required when status is "deprecated"'));
 			if (n.replaced_by) missing('replaced_by', [n.replaced_by], lessons, 'lesson');
 			if (n.replaced_by && n.replaced_by === n.id) errors.push(line(n.file, '`replaced_by` cannot point to the lesson itself'));
+		}
+		if (n.kind === 'case-study') {
+			// a case study (SPEC §5.5) names lessons it needs first or a lesson that replaces it; the ids must exist
+			missing('prerequisites', n.prerequisites, lessons, 'lesson');
+			if (n.replaced_by) missing('replaced_by', [n.replaced_by], lessons, 'lesson');
 		}
 		if (n.kind === 'reference') {
 			missing('see_also', n.see_also, seeAlso, 'reference or glossary');

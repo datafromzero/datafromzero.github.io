@@ -17,7 +17,11 @@ export function pageOf(locals: App.Locals) {
 	return {
 		file: route.entry.filePath ?? `src/content/docs/${route.entry.id}.md`,
 		locale: route.locale === 'vi' ? ('vi' as const) : null,
-		lesson: c.kind === 'lesson' ? (route.entry.data as unknown as Lesson) : null,
+		// A case study (roadmaps/) uses the authoring components like a lesson (its id is the exercise-id prefix).
+		lesson:
+			c.kind === 'lesson' || (c.kind === 'case-study' && (route.entry.data as { reviewed?: unknown }).reviewed)
+				? (route.entry.data as unknown as Lesson)
+				: null,
 	};
 }
 

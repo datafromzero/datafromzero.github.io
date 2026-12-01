@@ -45,7 +45,8 @@ The site stores only what is needed for your own convenience, in your browser an
 
 - your light or dark theme choice (`starlight-theme`);
 - your cookie choice, if analytics is turned on (`dfz-consent`);
-- your place and your done ticks (`dfz-last` and `dfz-done`), described next.
+- your place and your done ticks (`dfz-last` and `dfz-done`), described next;
+- your ticks on the career roadmap pages (`dfz-roadmaps`), described after that.
 
 ## Progress
 
@@ -65,3 +66,17 @@ lessons as done; the ticks are saved only when you tick a box, as a short list o
   your browser settings, or use a private window, which forgets everything when you close it.
 - **The site works without it.** If your browser blocks storage, every page still works; you just do not get Continue or
   saved ticks. If you use two browsers or two phones, each keeps its own.
+
+## Career roadmaps
+
+On the career roadmap pages (`/roadmaps/` and the four pages under it) you can tick a topic when you are comfortable with it.
+**A tick is saved only when you press a box,** as a short list of topic ids kept in your browser's local storage under the key
+`dfz-roadmaps`. These ticks are separate from the lesson ticks above: the roadmap pages only read your lesson ticks, to show a
+small "lesson done" note next to a topic, and never change them.
+
+- **It never leaves your device.** The ticks are not sent to us or to anyone else, they are not part of analytics, and no one
+  can see them from another device. There is no account. It is not a cookie, and it does not depend on the analytics choice above.
+- **To clear it,** untick the boxes on the roadmap pages, or clear this site's data in your browser settings. The
+  **Clear my progress** button does not remove roadmap ticks. Block site storage, or use a private window, to stop the saving.
+- **The pages work without it.** Every topic can be read without JavaScript or storage; you just do not get the boxes or the
+  counts, or, if only storage is blocked, the ticks last until you close the page.

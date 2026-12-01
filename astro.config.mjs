@@ -56,8 +56,21 @@ export default defineConfig({
 			},
 			// SPEC §12: broken internal links and anchors fail the build. `/completion/` (D69) is a page in src/pages, which the
 			// validator cannot see, so the links to it from the career pages are left out of the check; the test
-			// `tests/career-route.test.ts` keeps those links and the page's own checks in step.
-			plugins: [starlightLinksValidator({ exclude: ['/completion/'] })],
+			// `tests/career-route.test.ts` keeps those links and the page's own checks in step. The same holds for the career roadmap
+			// pages of D71 (/roadmaps/ and /roadmaps/{career}/ are pages in src/pages); `/roadmaps/case-study/` is a lesson in the
+			// content folder, so links to it stay checked. `tests/career-roadmaps.test.ts` checks the roadmap pages' own lesson links.
+			plugins: [
+				starlightLinksValidator({
+					exclude: [
+						'/completion/',
+						'/roadmaps/',
+						'/roadmaps/data-analyst/',
+						'/roadmaps/data-engineer/',
+						'/roadmaps/data-scientist/',
+						'/roadmaps/ml-ai-engineer/',
+					],
+				}),
+			],
 			favicon: '/favicon.svg',
 			head: [
 				{ tag: 'script', attrs: { type: 'speculationrules' }, content: SPECULATION_RULES },
