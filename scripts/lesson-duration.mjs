@@ -58,7 +58,7 @@
  * estimate x 1.75 (struggling, second-language, phone). Timeboxed lessons (simulations and capstones, TIMEBOXED) and
  * unwritten stubs keep their stated duration. `--check` also fails when "About N minutes" differs from `duration`.
  */
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const STAGES = ['excel', 'sql', 'python', 'core', 'data-analyst', 'data-engineer', 'data-scientist', 'ml-engineer'];
@@ -160,9 +160,14 @@ export function estimate(text, slug, fm = {}) {
 	return { reading, code, runs, pred, ex, fig, setup, work, point, low: point * K.LOW, high: point * K.HIGH, proseW, codeW, runsql, predicts, exercises, figures };
 }
 
+// Case studies outside the curriculum (`roadmaps/{slug}.mdx`): they have no stage, order or code, but a stated duration that must
+// be honest like any lesson's. They are listed after the stages.
+const CASE_STUDIES = ['roadmaps'];
+
 export function lessons(root = DOCS) {
 	const out = [];
-	for (const stage of STAGES) {
+	for (const stage of [...STAGES, ...CASE_STUDIES]) {
+		if (CASE_STUDIES.includes(stage) && !existsSync(join(root, stage))) continue;
 		for (const name of readdirSync(join(root, stage)).sort()) {
 			// Stage pages (`{stage}/index.md`, D64) are landing pages, not lessons.
 			if (!/\.mdx?$/.test(name) || /^index\.mdx?$/.test(name)) continue;
@@ -170,10 +175,10 @@ export function lessons(root = DOCS) {
 			const text = readFileSync(file, 'utf8');
 			const fmText = text.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? '';
 			const g = (k) => fmText.match(new RegExp(`^${k}:\\s*(.+)$`, 'm'))?.[1]?.trim();
-			const order = Number(g('order'));
 			const slug = name.replace(/\.mdx?$/, '');
+			const order = CASE_STUDIES.includes(stage) ? NaN : Number(g('order'));
 			const half = order % 10 ? String.fromCharCode(96 + ((order % 10) >= 5 ? 2 : 1)) : '';
-			const code = `${PREFIX[stage]}${Math.floor(order / 10)}${half}`;
+			const code = CASE_STUDIES.includes(stage) ? '-' : `${PREFIX[stage]}${Math.floor(order / 10)}${half}`;
 			const old = Number(g('duration'));
 			const est = estimate(text, slug, { notebook: g('notebook'), sheet: g('sheet') });
 			out.push({ stage, slug, file, order, code, old, status: g('status'), est, text, new: est ? roundTo5(est.point) : old });

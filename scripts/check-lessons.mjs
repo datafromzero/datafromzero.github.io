@@ -66,7 +66,9 @@ for (const name of existsSync(join(DOCS, 'reference', 'glossary')) ? readdirSync
 const problems = [];
 const report = (file, line, msg) => problems.push(`${file}:${line}: ${msg}`);
 
-for (const stage of STAGES) {
+// A case study outside the curriculum (`roadmaps/`) gets every rule below except the warm-up links: its warm-up shows the
+// exhibits and recalls no earlier lesson.
+for (const stage of [...STAGES, 'roadmaps']) {
 	const dir = join(DOCS, stage);
 	if (!existsSync(dir)) continue;
 	for (const name of readdirSync(dir)) {
@@ -103,8 +105,10 @@ for (const stage of STAGES) {
 			}
 		}
 
-		for (const p of warmupProblems(lines, stage, index)) report(file, p.line, p.msg);
-		for (const e of warmupExempt(lines)) notTaught.push(`${file}:${e.line}`);
+		if (stage !== 'roadmaps') {
+			for (const p of warmupProblems(lines, stage, index)) report(file, p.line, p.msg);
+			for (const e of warmupExempt(lines)) notTaught.push(`${file}:${e.line}`);
+		}
 		for (const p of termProblems(lines, glossaryIds)) report(file, p.line, p.msg);
 
 		let inFence = false;

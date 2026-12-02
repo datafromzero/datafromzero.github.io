@@ -51,6 +51,12 @@ export const LessonSchema = z.object({
 	translated_from_version,
 });
 
+/**
+ * A case study that sits outside the curriculum (`roadmaps/{slug}.mdx`): the same header and footer as a lesson, but no
+ * stage, no order and no lesson code, so it is in no stage list, no route total and no prerequisite graph.
+ */
+export const CaseStudySchema = LessonSchema.omit({ stage: true, order: true });
+
 export const ReferenceSchema = z.object({
 	id,
 	title: z.string().min(1),
@@ -95,10 +101,11 @@ export const StorySchema = z.object({
 	translated_from_version,
 });
 
-export type Kind = 'lesson' | 'reference' | 'glossary' | 'career' | 'story';
+export type Kind = 'lesson' | 'case-study' | 'reference' | 'glossary' | 'career' | 'story';
 
 export const schemaByKind = {
 	lesson: LessonSchema,
+	'case-study': CaseStudySchema,
 	reference: ReferenceSchema,
 	glossary: GlossarySchema,
 	career: CareerSchema,
@@ -153,7 +160,7 @@ export function classify(entryId: string): Classified {
 			? none()
 			: none('Dataset page frontmatter is not defined in SPEC yet (§5.4/§7).');
 	}
-	const simple: Record<string, Kind> = { careers: 'career', stories: 'story' };
+	const simple: Record<string, Kind> = { careers: 'career', stories: 'story', roadmaps: 'case-study' };
 	if (first in simple) {
 		if (segs.length === 1) return none();
 		if (segs.length === 2) return { kind: simple[first], locale, path };

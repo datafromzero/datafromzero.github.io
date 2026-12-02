@@ -11,8 +11,8 @@ import { spawnSync } from 'node:child_process';
 
 export const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const FIXTURES = join(REPO, 'tests', 'fixtures');
-// Lesson stage folders (STAGES in src/lib/content-schemas.ts) and the reference folder.
-const CONTENT_DIRS = new Set(['excel', 'sql', 'python', 'core', 'data-analyst', 'data-engineer', 'data-scientist', 'ml-engineer', 'reference']);
+// Lesson stage folders (STAGES in src/lib/content-schemas.ts), the reference folder and the case studies of `roadmaps/`.
+const CONTENT_DIRS = new Set(['excel', 'sql', 'python', 'core', 'data-analyst', 'data-engineer', 'data-scientist', 'ml-engineer', 'reference', 'roadmaps']);
 const SKIP = new Set(['node_modules', 'dist', '.astro', '.git', 'tests', '.lighthouseci']);
 
 export function createSandbox() {

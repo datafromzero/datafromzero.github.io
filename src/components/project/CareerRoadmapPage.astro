@@ -1,0 +1,145 @@
+---
+// One career roadmap (SPEC D71): /roadmaps/{career}/. A vertical path of numbered sections, each topic a native <details>
+// whose open state shows a short description and, where a published lesson teaches it, a link. All of that is in the static
+// HTML. The one script (src/scripts/career-roadmaps.ts) only adds the done boxes, the counts and the "lesson done" note.
+// The data is in src/data/career-roadmaps.ts; a topic's lesson is a path there, resolved here against the published lessons,
+// so a link never points nowhere (the unit test checks every path against the published lessons).
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import { getCollection } from 'astro:content';
+import { classify, type Lesson } from '../../lib/content-schemas.ts';
+import { careerRoadmap, colorOf, countTopics, expand } from '../../data/career-roadmaps.ts';
+import '../../styles/career-roadmaps.css';
+
+interface Props {
+	career: string;
+}
+const roadmap = careerRoadmap(Astro.props.career);
+if (!roadmap) throw new Error(`career-roadmaps: unknown career ${Astro.props.career}`);
+
+const docs = await getCollection('docs');
+const lessons = new Map<string, { id: string; title: string }>();
+// The case study (/roadmaps/case-study/) is linked only once it is published; while it is a draft its page is not built.
+const caseStudyLive = docs.some((d) => d.id === 'roadmaps/case-study' && (d.data as { status?: string }).status === 'published');
+for (const d of docs) {
+	const c = classify(d.id);
+	const l = d.data as Lesson;
+	if (c.kind === 'lesson' && c.locale === null && l.status === 'published') lessons.set(c.path, { id: l.id, title: d.data.title });
+}
+
+const sections = expand(roadmap);
+const total = countTopics(roadmap);
+// A path that is not a published lesson draws no link (the fixture builds of tests/fixtures have no lessons of the real site);
+// tests/career-roadmaps.test.ts fails on such a path in the real data, so a link is never invented.
+
+/** "Supervised learning (regression, classification)" shows the part in brackets on a second, quieter line. */
+const split = (label: string) => {
+	const m = /^(.*?) (\(.*\))$/.exec(label);
+	return m ? { main: m[1], sub: m[2] } : { main: label, sub: '' };
+};
+const trackHref = roadmap.slug === 'ml-ai-engineer' ? '/ml-engineer/' : `/${roadmap.slug}/`;
+const trackName = roadmap.slug === 'ml-ai-engineer' ? 'ML Engineer' : roadmap.title;
+const ml = roadmap.slug === 'ml-ai-engineer';
+---
+
+<StarlightPage
+	frontmatter={{
+		title: `${roadmap.title} roadmap`,
+		description: `Every topic of the ${roadmap.title} path on one page, with a short note on each and a link to the lesson where this site teaches it.`,
+		template: 'splash',
+		tableOfContents: false,
+	}}
+>
+	<div class="rm not-content" data-rm={roadmap.slug} data-pagefind-ignore>
+		{
+			ml ? (
+				<p class="rm-intro">
+					The whole field on one page, in no study order and with no time estimates. For the guided route through the parts this site teaches, see the{' '}
+					<a href="/ml-engineer/">ML Engineer track</a>.
+					{caseStudyLive && (
+						<>
+							{' '}
+							<a href="/roadmaps/case-study/">The case study</a> shows how to read a list like this.
+						</>
+					)}
+				</p>
+			) : (
+				<p class="rm-intro">
+					The whole path on one page, section by section. Open a topic to see what it is and, where this site has a lesson for it, a link. For the guided route through
+					the lessons, see the <a href={trackHref}>{trackName} track</a>.
+					{caseStudyLive && (
+						<>
+							{' '}
+							<a href="/roadmaps/case-study/">The case study</a> shows how to read a list like this.
+						</>
+					)}
+				</p>
+			)
+		}
+		<p class="rm-intro rm-js">Tick a topic when you are comfortable with it. Your ticks stay in this browser and are sent nowhere.</p>
+
+		<div class="rm-prog">
+			<p class="rm-prog-text"><span data-rm-count>{total} topics</span></p>
+			<div class="rm-bar" aria-hidden="true"><span></span></div>
+			<p class="rm-note" data-rm-note></p>
+		</div>
+		<p class="dfz-sr" role="status" data-rm-live></p>
+
+		<ol class="rm-path">
+			{
+				sections.map((s) => (
+					<li class="rm-sec" data-c={colorOf(s.n)} data-sec>
+						<div class="rm-head">
+							<div class="rm-pill">
+								<span class="rm-num">{s.num}</span>
+								<h2 class="rm-title">{s.title}</h2>
+								<span class="rm-sec-count" data-sec-count>
+									{s.nodes.length} {s.nodes.length === 1 ? 'topic' : 'topics'}
+								</span>
+							</div>
+						</div>
+						<ul class="rm-nodes">
+							{s.nodes.map((n) => {
+								const lesson = n.lesson ? lessons.get(n.lesson) : undefined;
+								const { main, sub } = split(n.label);
+								return (
+									<li class="rm-node" data-lesson={lesson?.id}>
+										<details class="rm-card">
+											<summary>
+												<span class="rm-label">
+													{main}
+													{sub && <span class="rm-sub">{sub}</span>}
+												</span>
+											</summary>
+											<div class="rm-body">
+												<p>{n.description}</p>
+												{lesson && n.lesson && (
+													<p>
+														<a class="rm-lesson" href={`/${n.lesson}/`}>
+															Lesson: {lesson.title}
+														</a>
+														<span class="rm-ld" data-ld hidden>
+															lesson done
+														</span>
+													</p>
+												)}
+											</div>
+										</details>
+										<label class="rm-tick">
+											<input type="checkbox" data-id={n.id} />
+											<span class="dfz-sr">Mark done: {n.label}</span>
+										</label>
+									</li>
+								);
+							})}
+						</ul>
+					</li>
+				))
+			}
+		</ol>
+		<p class="rmi-more"><a href="/roadmaps/">All career roadmaps</a></p>
+	</div>
+</StarlightPage>
+
+<script>
+	import '../../scripts/career-roadmaps';
+</script>

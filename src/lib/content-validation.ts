@@ -122,7 +122,7 @@ function validateEntries(entries: Entry[]): string[] {
 	}
 	// Id references, drafts and replacements are shared with scripts/check-graph.ts (graph.ts).
 	const nodeOf = ({ e, c }: (typeof typed)[number]) =>
-		c.kind === 'lesson' || c.kind === 'reference' || c.kind === 'glossary' ? [toNode(e, c.kind, fileOf(e))] : [];
+		c.kind === 'lesson' || c.kind === 'case-study' || c.kind === 'reference' || c.kind === 'glossary' ? [toNode(e, c.kind, fileOf(e))] : [];
 	errors.push(...referenceErrors(english.flatMap(nodeOf), typed.flatMap(nodeOf)));
 
 	for (const { e, c } of typed) {
