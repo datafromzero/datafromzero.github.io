@@ -67,6 +67,8 @@ export function buildSidebar(includeDrafts: boolean): Group[] {
 				{ label: 'Start here', link: '/start/' },
 				{ label: 'Career quiz', link: '/career-quiz/' },
 				{ label: 'Choose your track', link: '/choose-your-track/' },
+				{ label: 'Career roadmaps', link: '/roadmaps/' },
+				{ label: 'Audit a roadmap', link: '/roadmaps/case-study/' },
 				{ label: 'SQL playground', link: '/sql/playground/' },
 				{ label: 'Completion page', link: '/completion/' },
 				...glossary,
