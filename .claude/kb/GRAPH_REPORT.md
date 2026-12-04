@@ -5,9 +5,9 @@ Lookup: `node scripts/kb.mjs query <terms>` | `path <a> <b>` | `explain <id>`. I
 
 ## Summary
 
-- 1833 nodes, 2545 edges, 225 communities (697 isolated nodes).
+- 1833 nodes, 2546 edges, 225 communities (697 isolated nodes).
 - Nodes: agent 8, build plan 9, component 48, config 10, content 318, content-type 5, decision 70, dependency 26, design-section 15, doc 43, i18n 6, layout 1, module 36, npm-script 31, page 12, research-section 500, rule 11, script 210, skill 1, spec-section 26, starlight-component 6, style 10, symbol 417, template 2, token 12.
-- Edges: defines 417, imports 60, mentions 1299, overrides 6, references 33, runs 18, specified-by 4, uses 659, uses-token 44, validated-by 5.
+- Edges: defines 417, imports 60, mentions 1300, overrides 6, references 33, runs 18, specified-by 4, uses 659, uses-token 44, validated-by 5.
 
 ## God nodes (highest degree)
 
@@ -102,7 +102,7 @@ Edges that cross communities, lowest combined degree first (peripheral nodes bri
 | D33 | Career quiz page | `/career-quiz/`: ten questions that suggest one of the four careers (… | SPEC.md:60 §15 |
 | D34 | Navigation for learners (amended… | Docs-style order and lesson codes (owner request, 2026-11-17) | SPEC.md:61 §11 |
 | D35 | Mobile navigation: one bottom bar | On phones the bottom bar is the only navigation (owner decision, 2026… | SPEC.md:62 |
-| D36 | Mobile search sheet | Search opens as a full-screen glass sheet on phones and a glass dialo… | SPEC.md:63 |
+| D36 | Mobile search sheet | Search opens as the dock's own panel, the same size as the Course and… | SPEC.md:63 |
 | D37 | Report a problem from any page | A "Report a problem" pane in the taskbar sheet with a plain form that… | SPEC.md:64 |
 | D38 | Career panel button | "Go to <career>" once that career has published lessons, else "Start… | SPEC.md:65 |
 | D39 | Data tag before v1.0.0 | Pre-release tag `v0.1.0` for notebook data (owner decision, 2026-11-1… | SPEC.md:66 §14 §7 §9 |
