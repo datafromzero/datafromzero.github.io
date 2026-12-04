@@ -16,9 +16,9 @@ const root = d.documentElement;
 const bar = d.querySelector<HTMLElement>('.tb');
 
 if (bar) {
-	const tabs = [...bar.querySelectorAll<HTMLButtonElement>('[data-tab]')];
+	const tabs = [...d.querySelectorAll<HTMLButtonElement>('[data-tab]')];
 	const sheet = d.getElementById('tb-sheet')!;
-	const theme = bar.querySelector<HTMLButtonElement>('.tb-theme')!;
+	const theme = d.querySelector<HTMLButtonElement>('.tb-theme')!;
 	const top = bar.querySelector<HTMLElement>('.tb-top')!;
 	let last = tabs[0];
 	let open = false;
@@ -61,7 +61,7 @@ if (bar) {
 	};
 	// Handlers return nothing: an event handler that returns false cancels the event's default action.
 	sheet.onclick = (e) => void ((e.target as Element).closest('a') && set(false));
-	d.onclick = (e) => void (open && !bar.contains(e.target as Node) && set(false));
+	d.onclick = (e) => void (open && !bar.contains(e.target as Node) && !(e.target as Element).closest('[data-tab]') && set(false));
 	d.onkeydown = (e) => void (open && e.key === 'Escape' && (set(false), last.focus()));
 
 	const paint = () => {
