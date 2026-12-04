@@ -24,7 +24,6 @@ export interface SiteUi {
 	/** The bottom taskbar on every page (SPEC D31, D35). */
 	taskbar: {
 		label: string;
-		shortcuts: string;
 		tabs: string;
 		thisLesson: string;
 		thisPage: string;
@@ -50,7 +49,7 @@ export interface SiteUi {
 		learnShort: string;
 		toLight: string;
 		toDark: string;
-		top: string;
+		search: string;
 	};
 }
 
@@ -72,7 +71,6 @@ const en: SiteUi = {
 	search: { begin: 'Where to begin' },
 	taskbar: {
 		label: 'Taskbar',
-		shortcuts: 'menu',
 		tabs: 'Menu section',
 		thisLesson: 'This lesson',
 		thisPage: 'This page',
@@ -101,7 +99,7 @@ const en: SiteUi = {
 		learnShort: 'Learn',
 		toLight: 'Switch to light theme',
 		toDark: 'Switch to dark theme',
-		top: 'Back to top',
+		search: 'Search',
 	},
 };
 
@@ -123,7 +121,6 @@ const vi: SiteUi = {
 	search: { begin: 'Bắt đầu từ đâu' },
 	taskbar: {
 		label: 'Thanh công cụ',
-		shortcuts: 'trình đơn',
 		tabs: 'Mục trình đơn',
 		thisLesson: 'Bài này',
 		thisPage: 'Trang này',
@@ -152,7 +149,7 @@ const vi: SiteUi = {
 		learnShort: 'Học',
 		toLight: 'Chuyển sang giao diện sáng',
 		toDark: 'Chuyển sang giao diện tối',
-		top: 'Lên đầu trang',
+		search: 'Tìm kiếm',
 	},
 };
 
