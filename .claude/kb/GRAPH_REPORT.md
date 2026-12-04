@@ -5,9 +5,9 @@ Lookup: `node scripts/kb.mjs query <terms>` | `path <a> <b>` | `explain <id>`. I
 
 ## Summary
 
-- 1833 nodes, 2546 edges, 225 communities (697 isolated nodes).
+- 1833 nodes, 2547 edges, 225 communities (696 isolated nodes).
 - Nodes: agent 8, build plan 9, component 48, config 10, content 318, content-type 5, decision 70, dependency 26, design-section 15, doc 43, i18n 6, layout 1, module 36, npm-script 31, page 12, research-section 500, rule 11, script 210, skill 1, spec-section 26, starlight-component 6, style 10, symbol 417, template 2, token 12.
-- Edges: defines 417, imports 60, mentions 1300, overrides 6, references 33, runs 18, specified-by 4, uses 659, uses-token 44, validated-by 5.
+- Edges: defines 417, imports 60, mentions 1301, overrides 6, references 33, runs 18, specified-by 4, uses 659, uses-token 44, validated-by 5.
 
 ## God nodes (highest degree)
 
@@ -52,13 +52,13 @@ Edges that cross communities, lowest combined degree first (peripheral nodes bri
 
 - `ctype:career` -specified-by-> `S5.4` (C96 to C94, src/lib/content-schemas.ts:104)
 - `scripts/animations/concept-columnar-scan.mjs` -mentions-> `D4` (C113 to C53, scripts/animations/concept-columnar-scan.mjs:2)
-- `research/curriculum/02-syllabus-inventory.md` -mentions-> `D1` (C39 to C8, research/curriculum/02-syllabus-inventory.md:319)
+- `research/curriculum/02-syllabus-inventory.md` -mentions-> `D1` (C40 to C8, research/curriculum/02-syllabus-inventory.md:319)
 - `scripts/animations/concept-join.mjs` -mentions-> `scripts/make-animation.mjs` (C141 to C25, scripts/animations/concept-join.mjs:1)
 - `src/scripts/run-sql.ts` -mentions-> `src/scripts/sql-block.ts` (C225 to C87, src/scripts/run-sql.ts:2)
 - `src/layouts/HomeLayout.astro` -mentions-> `src/components/starlight/ThemeProvider.astro` (C207 to C204, src/layouts/HomeLayout.astro:39)
 - `src/styles/career-roadmaps.css` -mentions-> `src/scripts/career-roadmaps.ts` (C4 to C201, src/styles/career-roadmaps.css:3)
 - `M8` -mentions-> `D24` (C91 to C8, CLAUDE.md:76)
-- `DG5:5a-bottom-taskbar-every-page-spec-d31-d35` -mentions-> `D37` (C40 to C63, design/README.md:181)
+- `DG5:5a-bottom-taskbar-every-page-spec-d31-d35` -mentions-> `D37` (C41 to C63, design/README.md:181)
 - `R7` -mentions-> `src/scripts/run-sql.ts` (C31 to C225, CLAUDE.md:42)
 - `scripts/animations/concept-loss-bowl.mjs` -mentions-> `scripts/lib/project3d.mjs` (C149 to C34, scripts/animations/concept-loss-bowl.mjs:2)
 - `M6` -mentions-> `D27` (C66 to C62, CLAUDE.md:72)
