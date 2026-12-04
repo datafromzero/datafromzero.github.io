@@ -31,7 +31,7 @@ if (bar) {
 		sync();
 		sheet.inert = !o;
 		if (o) {
-			sheet.querySelector<HTMLElement>(':checked, a')?.focus();
+			sheet.querySelector<HTMLElement>('.tb-panes')?.focus();
 			show();
 		}
 	};
@@ -55,6 +55,7 @@ if (bar) {
 			set(!same);
 		};
 	(bar.querySelector('.tb-search') as HTMLElement).onclick = (e) => {
+		set(false);
 		e.stopPropagation(); // else the search dialog's own "click outside closes it" listener sees this click and closes it again
 		d.querySelector<HTMLElement>('[data-open-modal]')?.click();
 	};
@@ -62,7 +63,6 @@ if (bar) {
 	sheet.onclick = (e) => void ((e.target as Element).closest('a') && set(false));
 	d.onclick = (e) => void (open && !bar.contains(e.target as Node) && set(false));
 	d.onkeydown = (e) => void (open && e.key === 'Escape' && (set(false), last.focus()));
-	bar.onfocusout = (e) => void (open && e.relatedTarget && !bar.contains(e.relatedTarget as Node) && set(false));
 
 	const paint = () => {
 		theme.setAttribute('aria-label', root.dataset.theme === 'light' ? theme.dataset.dark! : theme.dataset.light!);
