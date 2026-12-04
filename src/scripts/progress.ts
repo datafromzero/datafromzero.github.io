@@ -48,7 +48,9 @@ const showLast = async () => {
 	if (cta && pick) {
 		cta.href = pick.p;
 		cta.ariaLabel = `${word}: ${pick.c} ${pick.t}`; // reflects aria-label (all current browsers)
-		cta.firstElementChild!.textContent = `${word} ${pick.c}`;
+		const [v, c] = cta.firstElementChild!.children; // the verb and the code (src/components/taskbar/Taskbar.astro)
+		v.textContent = `${word} `;
+		c.textContent = pick.c;
 	}
 };
 showLast();
