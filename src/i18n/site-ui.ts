@@ -34,7 +34,6 @@ export interface SiteUi {
 		/** Primary button off lessons: "Start E1", the first published lesson. */
 		begin: string;
 		roadmap: string;
-		roadmapAll: string;
 		report: string;
 		reportKind: string;
 		/** The four categories the feedback Worker accepts (D58), as [value, label]. */
@@ -47,8 +46,6 @@ export interface SiteUi {
 		home: string;
 		start: string;
 		quiz: string;
-		playground: string;
-		glossary: string;
 		learn: string;
 		learnShort: string;
 		toLight: string;
@@ -84,7 +81,6 @@ const en: SiteUi = {
 		next: 'Next',
 		begin: 'Start',
 		roadmap: 'Roadmap',
-		roadmapAll: 'See the whole roadmap',
 		report: 'Report a problem',
 		reportKind: 'Kind',
 		reportKinds: [
@@ -101,8 +97,6 @@ const en: SiteUi = {
 		home: 'Home',
 		start: 'Start here',
 		quiz: 'Career quiz',
-		playground: 'SQL playground',
-		glossary: 'Glossary',
 		learn: 'Start learning',
 		learnShort: 'Learn',
 		toLight: 'Switch to light theme',
@@ -138,7 +132,6 @@ const vi: SiteUi = {
 		next: 'Tiếp',
 		begin: 'Bắt đầu',
 		roadmap: 'Lộ trình',
-		roadmapAll: 'Xem toàn bộ lộ trình',
 		report: 'Báo lỗi',
 		reportKind: 'Loại',
 		reportKinds: [
@@ -155,8 +148,6 @@ const vi: SiteUi = {
 		home: 'Trang chủ',
 		start: 'Bắt đầu',
 		quiz: 'Trắc nghiệm nghề',
-		playground: 'Sân thực hành SQL',
-		glossary: 'Glossary', // Vietnamese is paused (D30): no new Vietnamese text until it resumes
 		learn: 'Bắt đầu học',
 		learnShort: 'Học',
 		toLight: 'Chuyển sang giao diện sáng',

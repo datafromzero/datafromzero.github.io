@@ -7,6 +7,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse } from 'yaml';
+import { getStartedLinks } from './get-started.ts';
 import { CHEATSHEETS, DEEP_DIVES, lessonCode, ROADMAP_STAGES } from './roadmap.ts';
 
 type Link = { label: string; link: string; attrs?: Record<string, string> };
@@ -55,24 +56,14 @@ function stageItems(stage: string, includeDrafts: boolean): (Link | Group)[] {
 }
 
 export function buildSidebar(includeDrafts: boolean): Group[] {
-	// The glossary (D68) sits with the other ways in, once its page exists (the test sandbox leaves it out).
-	const glossary: Link[] = existsSync(join(DOCS, 'reference', 'glossary', 'index.md')) ? [{ label: 'Glossary', link: '/reference/glossary/' }] : [];
 	const stages = ROADMAP_STAGES.map((s) => ({ label: s.title, collapsed: true, items: stageItems(s.id, includeDrafts) })).filter(
 		(g) => g.items.length > 0,
 	);
 	return [
 		{
 			label: 'Get started',
-			items: [
-				{ label: 'Start here', link: '/start/' },
-				{ label: 'Career quiz', link: '/career-quiz/' },
-				{ label: 'Choose your track', link: '/choose-your-track/' },
-				{ label: 'Career roadmaps', link: '/roadmaps/' },
-				{ label: 'Audit a roadmap', link: '/roadmaps/case-study/' },
-				{ label: 'SQL playground', link: '/sql/playground/' },
-				{ label: 'Completion page', link: '/completion/' },
-				...glossary,
-			],
+			// One list for the sidebar and the phone menu (src/lib/get-started.ts).
+			items: getStartedLinks(DOCS),
 		},
 		...stages,
 		{

@@ -1,6 +1,6 @@
 // Career roadmaps (SPEC D71): the one script of /roadmaps/ and /roadmaps/{career}/. Under 3 KB gzipped (measured from dist/),
 // no library, no import(), sends nothing. The pages are complete without it; it only adds
-// - the done box on each topic and the counts ("12 of 50 topics, 24%", per section and on the index cards),
+// - the done box on each topic and the counts ("12 of 50 topics, 24%", a ring per section card and the index cards),
 // - the small "lesson done" note on a topic whose lesson is ticked in `dfz-done` (read only, never written here).
 // The ticks live in localStorage key `dfz-roadmaps`: {"data-analyst": ["data-analyst-03-joins", ...], ...}, separate from `dfz-done`.
 // Whatever is stored is untrusted: every access is guarded, ids are checked and capped, and a page with blocked storage
@@ -45,7 +45,11 @@ if (root) {
 		show(root.querySelector('[data-rm-count]'), n, boxes.length);
 		for (const s of root.querySelectorAll<HTMLElement>('[data-sec]')) {
 			const mine = s.querySelectorAll<HTMLInputElement>('input[data-id]');
-			s.querySelector('[data-sec-count]')!.textContent = `${[...mine].filter((b) => b.checked).length} of ${mine.length}`;
+			const k = [...mine].filter((b) => b.checked).length;
+			const ring = s.querySelector('[data-ring]')!;
+			ring.setAttribute('aria-label', `${k} of ${mine.length} done`);
+			ring.querySelector('text')!.textContent = `${k}/${mine.length}`;
+			ring.querySelector('.rm-ring-v')!.setAttribute('stroke-dasharray', `${(100 * k) / mine.length} 100`);
 		}
 		if (say && live) live.textContent = text(n, boxes.length);
 	};
