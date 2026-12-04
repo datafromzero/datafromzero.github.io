@@ -50,6 +50,7 @@ export interface SiteUi {
 		toLight: string;
 		toDark: string;
 		search: string;
+		top: string;
 	};
 }
 
@@ -100,6 +101,7 @@ const en: SiteUi = {
 		toLight: 'Switch to light theme',
 		toDark: 'Switch to dark theme',
 		search: 'Search',
+		top: 'Back to top',
 	},
 };
 
@@ -150,6 +152,7 @@ const vi: SiteUi = {
 		toLight: 'Chuyển sang giao diện sáng',
 		toDark: 'Chuyển sang giao diện tối',
 		search: 'Tìm kiếm',
+		top: 'Lên đầu trang',
 	},
 };
 

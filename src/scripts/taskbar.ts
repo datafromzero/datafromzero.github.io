@@ -3,6 +3,7 @@
 // - the sheet, opened by the dock's Course and This page icons (each picks its tab): aria-expanded on the icon of the open tab,
 //   inert while closed; Esc, a second tap on that icon, a link or an outside click closes it, and Esc returns focus to the icon.
 //   The tabs inside it are radio inputs and need no script, except that the Course list scrolls to the current lesson;
+// - back to top is dimmed near the top;
 // - the Search icon clicks the header's Starlight search button;
 // - the theme switch: Starlight's own state (data-theme on <html>, localStorage `starlight-theme`), so the
 //   homepage and the docs agree; dark unless the reader chose light;
@@ -18,6 +19,7 @@ if (bar) {
 	const tabs = [...bar.querySelectorAll<HTMLButtonElement>('[data-tab]')];
 	const sheet = d.getElementById('tb-sheet')!;
 	const theme = bar.querySelector<HTMLButtonElement>('.tb-theme')!;
+	const top = bar.querySelector<HTMLElement>('.tb-top')!;
 	let last = tabs[0];
 	let open = false;
 
@@ -29,7 +31,7 @@ if (bar) {
 		sync();
 		sheet.inert = !o;
 		if (o) {
-			sheet.querySelector<HTMLElement>(':checked, a')?.focus({ preventScroll: true });
+			sheet.querySelector<HTMLElement>(':checked, a')?.focus();
 			show();
 		}
 	};
@@ -45,33 +47,22 @@ if (bar) {
 	});
 	set(false);
 	for (const b of tabs)
-		b.addEventListener('click', () => {
+		b.onclick = () => {
 			const r = d.getElementById(b.dataset.tab!) as HTMLInputElement;
 			const same = open && r.checked;
 			last = b;
 			r.checked = true;
 			set(!same);
-		});
-	bar.querySelector('.tb-search')?.addEventListener('click', (e) => {
+		};
+	(bar.querySelector('.tb-search') as HTMLElement).onclick = (e) => {
 		e.stopPropagation(); // else the search dialog's own "click outside closes it" listener sees this click and closes it again
-		d.querySelector<HTMLElement>('site-search button[data-open-modal]')?.click();
-	});
-	sheet.addEventListener('click', (e) => {
-		if ((e.target as Element).closest('a')) set(false);
-	});
-	d.addEventListener('click', (e) => {
-		if (open && !bar.contains(e.target as Node)) set(false);
-	});
-	d.addEventListener('keydown', (e) => {
-		if (open && e.key === 'Escape') {
-			set(false);
-			last.focus();
-		}
-	});
-	bar.addEventListener('focusout', (e) => {
-		const to = e.relatedTarget as Node | null;
-		if (open && to && !bar.contains(to)) set(false);
-	});
+		d.querySelector<HTMLElement>('[data-open-modal]')?.click();
+	};
+	// Handlers return nothing: an event handler that returns false cancels the event's default action.
+	sheet.onclick = (e) => void ((e.target as Element).closest('a') && set(false));
+	d.onclick = (e) => void (open && !bar.contains(e.target as Node) && set(false));
+	d.onkeydown = (e) => void (open && e.key === 'Escape' && (set(false), last.focus()));
+	bar.onfocusout = (e) => void (open && e.relatedTarget && !bar.contains(e.relatedTarget as Node) && set(false));
 
 	const paint = () => {
 		theme.setAttribute('aria-label', root.dataset.theme === 'light' ? theme.dataset.dark! : theme.dataset.light!);
@@ -88,11 +79,14 @@ if (bar) {
 		paint();
 	});
 
+	const dim = () => top.setAttribute('aria-disabled', String(scrollY < 200));
+	addEventListener('scroll', dim, { passive: true });
 	// The first reads of style and scroll position wait for the first frame, so they never force the
 	// page's first layout early.
 	requestAnimationFrame(() =>
 		setTimeout(() => {
 			paint();
+			dim();
 			if (bar.dataset.l)
 				try {
 					localStorage['dfz-last'] = JSON.stringify({ p: location.pathname, c: bar.dataset.c, t: bar.dataset.l, at: Date.now() });
