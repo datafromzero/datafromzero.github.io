@@ -49,7 +49,7 @@ Built with **Astro + Starlight**, deployed to **GitHub Pages** at https://datafr
 - **No** accounts, server-side saved progress, comments or in-browser code execution (SPEC §15), except the in-page SQL runner of D42
   (`<RunSQL>`): DuckDB-Wasm self-hosted, loaded in the background near a block, no storage, nothing sent anywhere.
   Progress kept in the browser only is allowed (D64): `dfz-last` (written by the taskbar script on lessons) and `dfz-done`
-  (ticks on `/start/` and the stage pages, by `src/scripts/progress.ts`, 1,824 bytes gzipped with its library, 2,029 bytes counting the build's runtime stub and the ProgressClear stub, so under 2,048; 1,418 before D64's Continue/Next; re-measure from `dist/` after any change); every access guarded, nothing sent.
+  (ticks on `/start/` and the stage pages, by `src/scripts/progress.ts`, 1,842 bytes gzipped with its library, 2,047 bytes counting the build's runtime stub and the ProgressClear stub, so under 2,048 with 1 byte to spare (any growth needs a cut elsewhere first); 1,418 before D64's Continue/Next; re-measure from `dist/` after any change); every access guarded, nothing sent.
 - Any change to a CONTRACT section or a decision in SPEC §1 must update `SPEC.md` in the same PR
   (add or amend the decision row) and `CHANGELOG.md`.
 
