@@ -17,7 +17,6 @@ export function getStartedLinks(docs = 'src/content/docs'): GetStartedLink[] {
 		{ label: 'Career quiz', link: '/career-quiz/' },
 		{ label: 'Choose your track', link: '/choose-your-track/' },
 		{ label: 'Career roadmaps', link: '/roadmaps/' },
-		{ label: 'Audit a roadmap', link: '/roadmaps/case-study/' },
 		{ label: 'SQL playground', link: '/sql/playground/' },
 		{ label: 'Completion page', link: '/completion/' },
 		...(existsSync(join(docs, 'reference', 'glossary', 'index.md')) ? [{ label: 'Glossary', link: '/reference/glossary/' }] : []),
