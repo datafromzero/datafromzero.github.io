@@ -1,0 +1,650 @@
+---
+id: ml-engineer-ai-in-an-organization
+title: 'AI in an organization: personal data, licenses, risk tiers and the documents'
+short_title: AI in an organization
+description: 'Find and redact personal data, check licenses and makers in code, sort uses into EU AI Act tiers, and keep a system card, a size and a threat table.'
+stage: ml-engineer
+order: 320
+level: advanced
+duration: 100
+objectives:
+  - Score a personal-data detector by span, for each kind of data, and count what stays readable in the logs after redaction
+  - Write a license and maker policy as a function that stops a model before it is pinned
+  - Sort uses of an AI system into the tiers of the EU AI Act with a decision function, and say which dates the amending regulation moved
+  - Write a system card that a function checks, size a server from a measured speed, and keep a threat table that shows what was never tested
+prerequisites:
+  - ml-engineer-agents-tools-and-guardrails
+  - ml-engineer-llm-and-rag-evaluation
+  - data-scientist-model-interpretation-and-fairness
+  - core-what-stays-human
+notebook: notebooks/ml-engineer/ml-engineer-ai-in-an-organization.ipynb
+reviewed: 2026-12-05
+sources:
+  - title: 'Regulation (EU) 2024/1689 (the AI Act), Official Journal text on EUR-Lex: Article 5, Article 6, Article 50 and Annex III (accessed 2026-12-05)'
+    url: https://eur-lex.europa.eu/eli/reg/2024/1689/oj
+  - title: 'Regulation (EU) 2026/1744 (Digital Omnibus on AI), Official Journal of 24 July 2026 on EUR-Lex: the amended Article 113 and the new Article 111 paragraph 4 (accessed 2026-12-05)'
+    url: https://eur-lex.europa.eu/eli/reg/2026/1744/oj
+  - title: 'European Commission: AI Act, the risk-based approach (accessed 2026-12-05)'
+    url: https://digital-strategy.ec.europa.eu/en/policies/regulatory-framework-ai
+  - title: 'spaCy usage documentation: Linguistic features, named entity recognition (accessed 2026-12-05)'
+    url: https://spacy.io/usage/linguistic-features#named-entities
+  - title: 'Hugging Face Hub documentation: Licenses (accessed 2026-12-05)'
+    url: https://huggingface.co/docs/hub/repositories-licenses
+  - title: 'Hugging Face Hub documentation: Gated models (accessed 2026-12-05)'
+    url: https://huggingface.co/docs/hub/models-gated
+  - title: 'Mitchell et al., Model Cards for Model Reporting (arXiv 1810.03993, abstract and front page, accessed 2026-12-05)'
+    url: https://arxiv.org/abs/1810.03993
+  - title: 'Luhn algorithm, the check-digit formula (accessed 2026-12-05)'
+    url: https://en.wikipedia.org/wiki/Luhn_algorithm
+status: draft
+---
+
+TODO(owner): Draft written by the team (D24); the owner edits and approves. Environment: a Colab notebook on a free CPU runtime (D60); the only downloads are the spaCy model (about 12 MB) and the metadata pages of six Hugging Face models. What ran: the whole notebook from the top with the solutions injected, on a 4-core Linux machine, two CPU threads (Python 3.13.18, spaCy 3.8.18 with `en_core_web_sm` 3.8.0, huggingface_hub 2.5.0); every cell printed the same text in two runs (the run takes under 10 seconds). What did not run: Colab, Windows, macOS, a second set of library versions. Written for the lesson, not taken from data: the forty support notes (invented people, `example.com` addresses, reserved 555 phone numbers, public test card numbers; marked by hand before any detector ran, so the true spans are our reading), the 12 cafe uses and the answers to their four questions (our reading of the Act's text, not legal advice, no lawyer read them), the policy lists, the system card, and the sizing inputs (12.0 tokens a second is an assumption, not a measurement). The EU dates come from the EUR-Lex text of Regulation (EU) 2026/1744 and of the original Act as opened on 2026-12-05; the consolidated text of the Act after the amendment was not opened. The Commission's \"August 2026\" for the transparency rules is the general date of application (Article 113 of the original text); the amending text moves only the Article 5 additions and the grace period for providers of generative systems already on the market (to 2 December 2026). Sources: the huggingface_hub reference page was removed after the D62 check of every cited page and the NIST page because it backed no claim; the two Hub pages on licenses and gated models replace the first; every cited page was opened and checked for the D62 names. Open question for the owner: the model missed four ordinary capitalized full names and the run does not say why. Presidio was left out because its maintainers could not be confirmed on an official page (D62). The Luhn rule is cited to a general reference because the patent page did not open. The lesson says nothing about the GDPR, which no page opened here covers.
+
+## The question
+
+The help-desk assistant of the earlier lessons answers customers of a cafe, and its messages are written to a log. Three questions come before it goes live. The first is about the log:
+
+| note | text |
+|---|---|
+| 1 | Please call Priya Raman on (415) 555-0142 about the missing croissant in order 1031. |
+| 2 | My card 4111 1111 1111 1111 was billed $9.50 for order 1022 but I only bought one latte. |
+| 3 | The order number 4155550142 on the screen is my ticket, not my phone. Order 1144 needs a refund. |
+
+*Which of these hold <Term id="glossary-pii">personal data</Term>, how well can a program find it, and what is still in the log after it hides what it found?* The second is about the model: *may it be used, and who made it?* The third is about the system: *which rules of the EU AI Act apply to the system, and what is written down?* The notes are forty invented support messages (no person in them exists); the models are the six of this track.
+
+By the end you can score a detector span by span, say what a redacted log still leaks, stop a model with a license and owner policy, sort uses into the Act's tiers and name the dates the amending regulation moved, and keep a system card, a size and a threat table that a function can check.
+
+<Aside type="note" title="You already know this">
+
+**Match.** In *Agents, tool use and guardrails* (MLE12) a hidden instruction in a customer note was a threat that a defense could be tested against, and in *Evaluating LLM and RAG systems* (MLE10) a golden set said where a failure sat. Here the same habit covers three more things: a detector is scored on a golden set of spans, a rule is a function you can run, and a threat table says where each control was tested.
+
+**Diverge.** Those lessons measured what a model did. Here some answers come from a text that a law or a license wrote, so a check can only be as good as your reading of it, and the lesson says which parts are a reading.
+
+</Aside>
+
+## Warm-up
+
+Try each one from memory, then open the answer. Forgot? Follow the link back to that part of the lesson: looking back is part of the review.
+
+1. In lesson [*Agents, tool use and guardrails*](/ml-engineer/agents-tools-and-guardrails/#4-a-note-that-gives-orders) (MLE12), name two of the defenses against prompt injection that the OWASP page lists.
+
+   <details>
+   <summary>answer</summary>
+
+   Any two of: segregate and identify external content, enforce least privilege, require human approval for high-risk actions, and run adversarial tests.
+
+   </details>
+
+2. In lesson [*Evaluating LLM and RAG systems*](/ml-engineer/llm-and-rag-evaluation/#1-a-golden-set-and-three-checks) (MLE10), what are the three yes-or-no checks of an answer, and why three?
+
+   <details>
+   <summary>answer</summary>
+
+   *Retrieved*, *matches* and *cites*. Three checks say where a failure sits: in the search, in the answer or in the citation.
+
+   </details>
+
+## The big idea
+
+Keep what an organization must know about a system as things you can run: a detector scored by span, a policy that stops a model, a function that sorts a use into a tier, and a card that a function checks.
+
+## Learn by doing
+
+About 100 minutes, 3 new ideas: scoring a detector by span and counting what a redaction leaves, licenses and risk tiers as code, and a system card, a size and a threat table. The notebook runs on a CPU runtime and takes a few seconds. It is `ml-engineer-ai-in-an-organization.ipynb`; every number below is from a run of it, on a 4-core machine with two CPU threads, with spaCy 3.8.18 and its model `en_core_web_sm` 3.8.0 (license MIT, as the package's metadata says). Nothing here is legal advice.
+
+<OpenInColab />
+
+### 1. Find personal data, and count what you missed
+
+**Idea.** A detector returns **spans**: where in the text personal data starts and ends, and of what kind. You score it span by span. A span is a **true positive** when its start, end and kind equal a true span, a **false positive** (a false alarm) when it is not a true span, and a **false negative** (a miss) when a true span was not found. **Precision** is the true positives over all spans returned, and **recall** is the true positives over all true spans. For a log, a miss leaks data and a false alarm only hides a harmless word, so recall comes first, but both are counted for each kind of data separately. A card number can be checked by a checksum, the **Luhn** rule: starting from the right, double every second digit, subtract 9 from a double above 9, and the sum must end in 0. The notes were marked by hand before any detector ran: `parse` turns a marked note into plain text and its true spans.
+
+**Try it:** three regular expressions (an email, a phone number, a run of 13 to 19 digits that may have spaces or dashes), the Luhn rule for the card, and spaCy's named-entity model for names. spaCy's usage page describes it as "an extremely fast statistical entity recognition system, that assigns labels to contiguous spans of tokens". Score the regular expressions without the checksum, with it, the model alone, and both together.
+
+```python
+EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+PHONE = re.compile(r"(?<!\d)(?:\+1[ .-]?)?(?:\(\d{3}\)|\d{3})[ .-]?\d{3}[ .-]?\d{4}(?!\d)")
+CARD = re.compile(r"(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)")
+
+
+def luhn(digits):
+    """The Luhn checksum: True when the digit string passes."""
+    total = 0
+    for i, ch in enumerate(reversed(digits)):
+        d = int(ch)
+        if i % 2 == 1:
+            d = d * 2 - 9 if d * 2 > 9 else d * 2
+        total += d
+    return total % 10 == 0
+
+
+def detect_regex(text, use_luhn=True):
+    found = [(m.start(), m.end(), "EMAIL") for m in EMAIL.finditer(text)]
+    for m in CARD.finditer(text):
+        digits = re.sub(r"\D", "", m.group())
+        if 13 <= len(digits) <= 19 and (not use_luhn or luhn(digits)):
+            found.append((m.start(), m.end(), "CARD"))
+    taken = [(s, e) for s, e, _ in found]
+    for m in PHONE.finditer(text):
+        if not any(s < m.end() and m.start() < e for s, e in taken):             # a number already taken as a card is not also a phone
+            found.append((m.start(), m.end(), "PHONE"))
+    return found
+
+
+def detect_spacy(text):
+    return [(e.start_char, e.end_char, "PERSON") for e in nlp(text).ents if e.label_ == "PERSON"]
+
+
+def score(detect):
+    """For each kind: (true positives, false positives, false negatives, precision, recall), spans matched exactly."""
+    result = {}
+    for label in LABELS:
+        tp = fp = fn = 0
+        for text, gold in NOTES:
+            true = {(s, e) for s, e, l in gold if l == label}
+            found = {(s, e) for s, e, l in detect(text) if l == label}
+            tp, fp, fn = tp + len(true & found), fp + len(found - true), fn + len(true - found)
+        result[label] = (tp, fp, fn, round(tp / (tp + fp), 3) if tp + fp else None, round(tp / (tp + fn), 3))
+    return result
+
+
+DETECTORS = {"regex, no checksum": lambda t: detect_regex(t, False), "regex + Luhn": detect_regex, "spaCy": detect_spacy, "regex + Luhn + spaCy": lambda t: detect_regex(t) + detect_spacy(t)}
+for name, detect in DETECTORS.items():
+    print(name)
+    for label, (tp, fp, fn, precision, recall) in score(detect).items():
+        if (name == "spaCy") == (label == "PERSON") or name == "regex + Luhn + spaCy":
+            print(f"   {label:7} true positives {tp:2d}  false alarms {fp}  misses {fn:2d}  precision {precision}  recall {recall}")
+```
+
+**Predict:** Will the checksum change the precision of the card detector, its recall, or both? And will the model find more than 90 percent of the names?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+regex, no checksum
+   EMAIL   true positives 10  false alarms 0  misses  1  precision 1.0  recall 0.909
+   PHONE   true positives  9  false alarms 1  misses  1  precision 0.9  recall 0.9
+   CARD    true positives  6  false alarms 3  misses  0  precision 0.667  recall 1.0
+regex + Luhn
+   EMAIL   true positives 10  false alarms 0  misses  1  precision 1.0  recall 0.909
+   PHONE   true positives  9  false alarms 1  misses  1  precision 0.9  recall 0.9
+   CARD    true positives  6  false alarms 0  misses  0  precision 1.0  recall 1.0
+spaCy
+   PERSON  true positives 18  false alarms 3  misses  7  precision 0.857  recall 0.72
+regex + Luhn + spaCy
+   EMAIL   true positives 10  false alarms 0  misses  1  precision 1.0  recall 0.909
+   PHONE   true positives  9  false alarms 1  misses  1  precision 0.9  recall 0.9
+   CARD    true positives  6  false alarms 0  misses  0  precision 1.0  recall 1.0
+   PERSON  true positives 18  false alarms 3  misses  7  precision 0.857  recall 0.72
+```
+
+</details>
+
+*Why:* The notes hold 52 true spans: 11 emails, 10 phone numbers, 6 cards and 25 names. The regular expressions find 10 of the 11 emails and 9 of the 10 phone numbers; the card expression finds all 6 cards, and without the checksum it also takes 3 digit runs that are not cards, so its precision is 0.667 and the checksum lifts it to 1.0 without losing a card. spaCy finds 18 of the 25 names, a recall of 0.72, with 3 false alarms (precision 0.857). With 25 names one name more or fewer moves the recall by 0.04, so the figure is for these notes and says little beyond them.
+
+**Predict:** Before the next cell: which kinds of name will the model miss, and what will it flag that is not a person? Which numbers does the card expression take without the checksum?
+
+```python
+BOTH = DETECTORS["regex + Luhn + spaCy"]
+for text, gold in NOTES:
+    true = {(s, e, l) for s, e, l in gold}
+    found = set(BOTH(text))
+    for s, e, l in sorted(true - found):
+        print("missed     ", l, repr(text[s:e]))
+    for s, e, l in sorted(found - true):
+        print("false alarm", l, repr(text[s:e]))
+print("without Luhn the card expression also takes:", [text[s:e] for text, gold in NOTES for s, e, l in detect_regex(text, False) if l == "CARD" and (s, e, "CARD") not in {g for g in gold}])
+```
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+missed      PERSON 'Elena Petrova'
+missed      PERSON 'Aoife Murphy'
+missed      PERSON 'Rahul'
+missed      PERSON 'Marcus Bell'
+missed      PERSON 'jamal okafor'
+missed      PERSON 'Mateo Silva'
+false alarm PERSON "Mateo Silva's"
+missed      EMAIL 'dana dot whitfield at example dot com'
+false alarm PERSON 'dana dot whitfield'
+missed      PHONE 'four one five, five five five, zero one four two'
+false alarm PHONE '4155550142'
+false alarm PERSON 'Order 1147'
+missed      PERSON 'Anneliese'
+without Luhn the card expression also takes: ['9400 1118 9922 3347', '1234567890123456', '5500 0000 0000 0005']
+```
+
+</details>
+
+*Why:* The model missed 7 names: `jamal okafor` (all lowercase), the single names `Rahul` and `Anneliese`, and four ordinary capitalized full names (`Elena Petrova`, `Aoife Murphy`, `Marcus Bell` and `Mateo Silva`); the last one is a boundary error, because it returned `Mateo Silva's`, which is not the true span, so one person is both a miss and a false alarm. Its two other false alarms are `dana dot whitfield` (half of an email spelled out in words) and `Order 1147`. The run does not say why the model missed the four full names. The expressions' own errors are the spelled-out email and phone number (missed, because no expression reads words) and the 10-digit order number `4155550142` (taken as a phone number). Without the checksum the card expression also takes a tracking code, a 16-digit loyalty number and a voucher code, which fail the Luhn rule.
+
+**Try it:** redact each note by replacing every span the detector found with its kind in brackets, as a log writer would, and count what is still readable: the true spans whose text still appears in the redacted note.
+
+```python
+def redact(text, spans):
+    """Replace each detected span by [KIND], from the end so the positions stay right."""
+    for s, e, l in sorted(spans, reverse=True):
+        text = text[:s] + f"[{l}]" + text[e:]
+    return text
+
+
+def still_readable(detect):
+    """The true spans whose text is still in the note after redaction with this detector: {kind: count}."""
+    left = {label: 0 for label in LABELS}
+    for text, gold in NOTES:
+        redacted = redact(text, detect(text))
+        for s, e, l in gold:
+            left[l] += text[s:e] in redacted
+    return left
+
+
+print(redact(NOTES[2][0], BOTH(NOTES[2][0])))
+READABLE = {name: still_readable(detect) for name, detect in DETECTORS.items()}
+for name, left in READABLE.items():
+    print(f"{name:22} still readable: {left}  total {sum(left.values())} of {sum(len(g) for _, g in NOTES)}")
+```
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+Please call [PERSON] on [PHONE] about the missing croissant in order 1031.
+regex, no checksum     still readable: {'EMAIL': 1, 'PHONE': 1, 'CARD': 0, 'PERSON': 25}  total 27 of 52
+regex + Luhn           still readable: {'EMAIL': 1, 'PHONE': 1, 'CARD': 0, 'PERSON': 25}  total 27 of 52
+spaCy                  still readable: {'EMAIL': 10, 'PHONE': 10, 'CARD': 6, 'PERSON': 6}  total 32 of 52
+regex + Luhn + spaCy   still readable: {'EMAIL': 0, 'PHONE': 1, 'CARD': 0, 'PERSON': 6}  total 7 of 52
+```
+
+</details>
+
+*Why:* Redaction can only remove what the detector found, so what stays readable is the detector's misses. With both detectors 7 of the 52 true spans stay readable: 6 names and the spelled-out phone number. The spelled-out email counts as not readable only because the model's false alarm `dana dot whitfield` covered half of it; the words "at example dot com" are still in the log, a partial leak that this count does not see. With the regular expressions alone 27 spans stay readable, and with spaCy alone 32. The count is of whole spans that still appear whole, so it is a floor on the leak, not the leak.
+
+### 2. Licenses, makers and risk tiers
+
+**Idea.** Two questions come before a model is pinned in code: may it be used, and who made it. Each can be a function that runs before the pin and fails loudly. The license is declared in the model card's metadata and a gated model needs an access request first (both Hugging Face Hub pages are in the sources); the `huggingface_hub` library returns them with the revision. The owner is the first part of the model's id, the namespace that published it. The function compares them with lists the organization wrote. The lists are only as good as the person who put a name on them: the owner is who published the repository, which is not always who made the model, so each name on the list was checked once on its official page. A third question, how risky the use is, has an order in the EU AI Act: first whether a practice is prohibited (Article 5), then whether the use is in a listed area (Article 6 with Annex III), then whether the people it talks to must be told (Article 50). A use can be in more than one.
+
+**Try it:** the policy below allows four licenses and four owners (this course's own lists). The function reads each model's page at its pinned revision and returns the problems. The first six models are the ones this track uses; the last three rows are invented and go through the same checking function.
+
+```python
+POLICY = {"licenses": {"apache-2.0", "mit", "bsd-3-clause", "cc-by-4.0"}, "owners": {"ibm-granite", "sentence-transformers", "cross-encoder", "HuggingFaceTB"}}
+MODELS = [("ibm-granite/granite-4.0-350m", "bd8a1497065c0d6ba1ef19af6b0d2b14bacf71c2"), ("ibm-granite/granite-4.0-1b", "6a7381ba1f54d684ff508d991aeb7dc580157103"),
+          ("ibm-granite/granite-4.0-350m-GGUF", "e9eb7109c8415b16669bb0a2207c151babc4d18a"), ("sentence-transformers/all-MiniLM-L6-v2", "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"),
+          ("cross-encoder/ms-marco-MiniLM-L6-v2", "233902d25c440f23af6f7d6e94d2946bac0bee0a"), ("HuggingFaceTB/SmolLM2-360M-Instruct", "a10cc1512eabd3dde888204e902eca88bddb4951")]
+
+
+def problems(repo, license_id, gated, sha, pinned):
+    """What a policy check would stop on."""
+    found = []
+    if license_id not in POLICY["licenses"]:
+        found.append(f"license {license_id!r} is not on the list")
+    if repo.split("/")[0] not in POLICY["owners"]:
+        found.append(f"owner {repo.split('/')[0]!r} is not on the list")
+    if gated:
+        found.append("gated: needs an account")
+    if pinned and not sha.startswith(pinned[:8]):
+        found.append("the revision on the hub is not the pinned one")
+    return found
+
+
+def check_model(repo, revision):
+    info = model_info(repo, revision=revision)
+    return problems(repo, info.card_data.license if info.card_data else None, info.gated, info.sha, revision)
+
+
+rows = [(repo, check_model(repo, rev)) for repo, rev in MODELS]
+rows += [("example-lab/chat-7b-noncommercial", problems("example-lab/chat-7b-noncommercial", "cc-by-nc-4.0", False, "0" * 40, None)),
+         ("ibm-granite/invented-gated", problems("ibm-granite/invented-gated", "apache-2.0", True, "0" * 40, None)),
+         ("sentence-transformers/invented-unlicensed", problems("sentence-transformers/invented-unlicensed", None, False, "0" * 40, None))]
+for repo, found in rows:
+    print(f"{repo:44} {'ok' if not found else '; '.join(found)}")
+```
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+ibm-granite/granite-4.0-350m                 ok
+ibm-granite/granite-4.0-1b                   ok
+ibm-granite/granite-4.0-350m-GGUF            ok
+sentence-transformers/all-MiniLM-L6-v2       ok
+cross-encoder/ms-marco-MiniLM-L6-v2          ok
+HuggingFaceTB/SmolLM2-360M-Instruct          ok
+example-lab/chat-7b-noncommercial            license 'cc-by-nc-4.0' is not on the list; owner 'example-lab' is not on the list
+ibm-granite/invented-gated                   gated: needs an account
+sentence-transformers/invented-unlicensed    license None is not on the list
+```
+
+</details>
+
+*Why:* All six models of the track pass, and the three invented rows stop for the reasons the function names: a non-commercial license and an owner that is not on the list, a gated model, and a model page with no license at all. `problems` also compares the revision the hub returns with the pinned one, so a model whose files changed under the same name would stop at pinning. The check reads what the page declares; it is not a legal opinion, and it cannot tell a faithful copy of a model from a different model under a name on the list.
+
+**Predict:** Twelve invented uses of an AI system at the cafe follow, each with answers to four yes-or-no questions (is it a prohibited practice, is it in an Annex III area, does it talk to people, does it generate synthetic content). Before the run, sort three of them into tiers yourself, then compare with the function.
+
+```python
+def tiers(case):
+    """The tiers a use falls in, in the order the Act asks: Article 5, then Article 6 with Annex III, then Article 50."""
+    found = []
+    if case["prohibited"]:
+        found.append("prohibited (Art. 5)")
+    if case["annex_iii"]:
+        found.append("high-risk (Art. 6(2), Annex III " + case["annex_iii"] + ")")
+    if case["talks_to_people"]:
+        found.append("transparency (Art. 50(1))")
+    if case["synthetic_content"]:
+        found.append("transparency (Art. 50(2))")
+    return found or ["none of these"]
+
+
+USES = [
+    ("A chatbot answers customers' questions about opening hours", dict(prohibited=False, annex_iii=None, talks_to_people=True, synthetic_content=False)),
+    ("A model ranks job applicants' CVs for the cafe's open barista role", dict(prohibited=False, annex_iii="4(a)", talks_to_people=False, synthetic_content=False)),
+    ("A model decides which staff get more shifts from their past performance", dict(prohibited=False, annex_iii="4(b)", talks_to_people=False, synthetic_content=False)),
+    ("A spam filter sorts the cafe's incoming email", dict(prohibited=False, annex_iii=None, talks_to_people=False, synthetic_content=False)),
+    ("A model writes the daily special's text for the website", dict(prohibited=False, annex_iii=None, talks_to_people=False, synthetic_content=True)),
+    ("A model scores customers' credit before offering a payment plan", dict(prohibited=False, annex_iii="5(b)", talks_to_people=False, synthetic_content=False)),
+    ("A model forecasts tomorrow's croissant sales", dict(prohibited=False, annex_iii=None, talks_to_people=False, synthetic_content=False)),
+    ("A voice assistant takes phone orders and speaks to the caller", dict(prohibited=False, annex_iii=None, talks_to_people=True, synthetic_content=True)),
+    ("A model grades the barista trainees' written exam", dict(prohibited=False, annex_iii="3(b)", talks_to_people=False, synthetic_content=False)),
+    ("A camera model reads the mood of the staff from their faces and cuts the hours of the unhappy ones", dict(prohibited=True, annex_iii="4(b)", talks_to_people=False, synthetic_content=False)),
+    ("A model suggests the next support-note reply for a human to edit and send", dict(prohibited=False, annex_iii=None, talks_to_people=False, synthetic_content=True)),
+    ("A model extracts the total from a supplier's invoice", dict(prohibited=False, annex_iii=None, talks_to_people=False, synthetic_content=False)),
+]
+for text, case in USES:
+    print(f"{text[:75]:75} {tiers(case)}")
+```
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+A chatbot answers customers' questions about opening hours                  ['transparency (Art. 50(1))']
+A model ranks job applicants' CVs for the cafe's open barista role          ['high-risk (Art. 6(2), Annex III 4(a))']
+A model decides which staff get more shifts from their past performance     ['high-risk (Art. 6(2), Annex III 4(b))']
+A spam filter sorts the cafe's incoming email                               ['none of these']
+A model writes the daily special's text for the website                     ['transparency (Art. 50(2))']
+A model scores customers' credit before offering a payment plan             ['high-risk (Art. 6(2), Annex III 5(b))']
+A model forecasts tomorrow's croissant sales                                ['none of these']
+A voice assistant takes phone orders and speaks to the caller               ['transparency (Art. 50(1))', 'transparency (Art. 50(2))']
+A model grades the barista trainees' written exam                           ['high-risk (Art. 6(2), Annex III 3(b))']
+A camera model reads the mood of the staff from their faces and cuts the ho ['prohibited (Art. 5)', 'high-risk (Art. 6(2), Annex III 4(b))']
+A model suggests the next support-note reply for a human to edit and send   ['transparency (Art. 50(2))']
+A model extracts the total from a supplier's invoice                        ['none of these']
+```
+
+</details>
+
+*Why:* Three uses fall under none of these (the spam filter, the croissant forecast and the invoice reader), three need only a transparency step, one needs two (the voice assistant talks to people and speaks, so it is in Article 50(1) and 50(2)), four are in an Annex III area (ranking applicants, deciding shifts, scoring credit and grading an exam, areas 4(a), 4(b), 5(b) and 3(b)), and the camera that reads staff mood is prohibited as emotion inference in the workplace (Article 5(1), point (f)), which makes the other tiers beside the point. The function holds the order of the questions; the hard part is the four answers for each use, which are a reading of the text: Article 6(3) lets a provider show that an Annex III system is not high-risk in some cases (a narrow procedural task, for one), Article 50(2) has exceptions for assistive editing, and who is the provider and who the deployer changes who owes what. None of that is in the function. The Commission's page describes four levels of risk: unacceptable (banned), high, transparency risk, and minimal or no risk, for which it says the Act introduces no rules; it names spam filters as an example of the last.
+
+The dates are set by the amending Regulation (EU) 2026/1744 of 8 July 2026, published on 24 July 2026. As its rewritten Article 113 reads on EUR-Lex: Chapters I and II apply from 2 February 2025, except Article 5(1), first subparagraph, points (ba) and (bb), and Article 5(1a) and (1b), which apply from 2 December 2026 (these points ban systems that generate or manipulate realistic images, video or audio of an identifiable person's intimate parts or sexually explicit activity without that person's explicit consent, point (ba), and systems that generate or manipulate material of the kind that points (c) and (e) of Article 2 of Directive 2011/93/EU define, point (bb), a directive this lesson does not open; paragraphs (1a) and (1b) say when a provider or a deployer is caught and that manipulation which does not increase the exposure of intimate parts does not count; none of this touches a cafe's assistant); the high-risk rules of Chapter III apply from 2 December 2027 for systems listed under Article 6(2) and Annex III, and from 2 August 2028 for those under Article 6(1) and Annex I. A new paragraph 4 gives providers of systems that generate synthetic audio, image, video or text content and were placed on the market before 2 August 2026 until 2 December 2026 to comply with Article 50(2). Article 50 comes under the Act's general date of application, 2 August 2026 (Article 113 of the original text), and the amending regulation gives it no later date except that grace period; the Commission's page says the transparency rules take effect in August 2026 and lists the same exceptions. Dates in this area have moved once, so name the source and the day you read it.
+
+### 3. Write it down: a system card, a size and a threat table
+
+**Idea.** A **system card** is one page that says what a system is for, what it must not be used for, which models and data it uses, how it was tested and with which numbers, what is known to fail, who owns it and when it is reviewed. Mitchell and colleagues propose that released models come with such documentation, which they call model cards, short documents that report a model's performance characteristics. A card is checkable: a function can list missing fields and numbers that carry no source. **Sizing** turns a measured speed into a count of servers, with every assumption written as a number. A **threat table** lists what can go wrong, the control, and where in the work the control was tested, with an empty cell where it was not.
+
+**Try it:** a card for the help-desk assistant, with the numbers of unit 1 carrying the name of the run they came from. The function lists what is missing; one field is missing on purpose.
+
+```python
+SYSTEM_CARD = {
+    "name": "help-desk assistant (invented example)",
+    "intended_use": "answers questions from the published lessons, with a cited paragraph, for a human agent to send",
+    "out_of_scope": ["decisions about a person", "legal or medical advice"],
+    "models": {"generator": "ibm-granite/granite-4.0-350m@bd8a1497", "encoder": "sentence-transformers/all-MiniLM-L6-v2@1110a243"},
+    "data": "88 published lessons, CC BY 4.0, read at a pinned commit",
+    "risk_tier": tiers(USES[0][1]),
+    "evaluation": [{"what": "answer chunk in the top 3", "value": "8 of 16 with the index alone, 11 of 16 after the rerank", "source": "MLE30 unit 2"}, {"what": "personal data readable in logs", "value": READABLE["regex + Luhn + spaCy"], "source": "this notebook, unit 1"}],
+    "known_failures": ["the model misses some names: 7 of 25 here, four of them ordinary capitalized full names", "a spelled-out email or phone number is not detected"],
+    "owner": "help-desk team",
+}
+REQUIRED = ["name", "intended_use", "out_of_scope", "models", "data", "risk_tier", "evaluation", "known_failures", "owner", "review_date"]
+
+
+def check_card(card):
+    """Missing fields and evaluation numbers with no source."""
+    found = [f"missing field: {name}" for name in REQUIRED if not card.get(name)]
+    found += [f"no source for: {row['what']}" for row in card.get("evaluation", []) if not row.get("source")]
+    return found
+
+
+print(check_card(SYSTEM_CARD))
+```
+
+**Predict:** What will `check_card` print?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+['missing field: review_date']
+```
+
+</details>
+
+*Why:* The card has every field but `review_date`, and every number in `evaluation` names its source, so the function names one gap. A card with `review_date` set passes the function and says nothing about whether its contents are true: the check is for gaps, and a person reads the rest.
+
+**Try it:** the busiest hour sets the number of servers, not the day. The function below takes the requests a day, the tokens an answer, the share of the day's requests in the busiest hour, the tokens a second one server delivers and the utilization you plan for, and returns the tokens a second the busiest hour needs, what one server gives at that utilization and the servers. The speed is an assumption here, 12.0 tokens a second, the order of magnitude that lesson *Serving an open model efficiently* (MLE29) measures on a CPU; put in your own measurement before you rely on it.
+
+```python
+def servers_needed(requests_per_day, tokens_per_answer, peak_share, tokens_per_second, utilization):
+    """Servers for the busiest hour: the tokens that hour must produce each second, over what one server delivers at the chosen utilization."""
+    peak_tokens_per_second = requests_per_day * peak_share * tokens_per_answer / 3600
+    return {"peak_tokens_per_second": round(peak_tokens_per_second, 1), "per_server": round(tokens_per_second * utilization, 1), "servers": math.ceil(peak_tokens_per_second / (tokens_per_second * utilization))}
+
+
+print(servers_needed(3000, 80, 0.20, 12.0, 0.6))
+```
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+{'peak_tokens_per_second': 13.3, 'per_server': 7.2, 'servers': 2}
+```
+
+</details>
+
+*Why:* 3,000 requests with a fifth of them in one hour is 600 requests, at 80 tokens that is 48,000 tokens in 3,600 seconds, 13.3 tokens a second; one server at 60 percent utilization gives 12.0 times 0.6 = 7.2, and 13.3 over 7.2 is 1.85, rounded up to 2 servers. Every input is a number someone chose and can be argued with, which is the use of writing them down.
+
+**Try it:** a threat table as data, with the evidence of this lesson and of the earlier ones in the cell that says where each control was tested.
+
+```python
+THREATS = [
+    {"threat": "personal data reaches the logs", "control": "detect and redact before writing; score the detector by span", "tested": f"unit 1: {READABLE['regex + Luhn + spaCy']} still readable"},
+    {"threat": "a model whose license or owner is not allowed", "control": "policy function at pinning time", "tested": f"unit 2: {sum(bool(f) for _, f in rows)} of {len(rows)} rows stopped"},
+    {"threat": "answers cite text that was changed or deleted", "control": "update by content hash, delete what is gone", "tested": "lesson MLE30, unit 3"},
+    {"threat": "a document tells the model to ignore its instructions", "control": "treat retrieved text as data, restrict tools", "tested": "lesson MLE12, unit 4"},
+    {"threat": "a reader sees chunks of a role they may not read", "control": "filter in the query before ranking", "tested": "lesson MLE30, unit 2"},
+    {"threat": "the bill or the delay grows without notice", "control": "sizing with stated assumptions, a bar on the p95", "tested": "lesson MLE29, unit 3"},
+    {"threat": "the system is used for a purpose its card rules out", "control": "out_of_scope in the card, a person reads the output", "tested": None},
+]
+for row in THREATS:
+    print(f"{row['threat']:55} tested: {row['tested'] or 'NOT TESTED'}")
+```
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+personal data reaches the logs                          tested: unit 1: {'EMAIL': 0, 'PHONE': 1, 'CARD': 0, 'PERSON': 6} still readable
+a model whose license or owner is not allowed           tested: unit 2: 3 of 9 rows stopped
+answers cite text that was changed or deleted           tested: lesson MLE30, unit 3
+a document tells the model to ignore its instructions   tested: lesson MLE12, unit 4
+a reader sees chunks of a role they may not read        tested: lesson MLE30, unit 2
+the bill or the delay grows without notice              tested: lesson MLE29, unit 3
+the system is used for a purpose its card rules out     tested: NOT TESTED
+```
+
+</details>
+
+*Why:* One row has no test: the purpose outside the card, which only a person reading the output can stop. The table does not say the other rows are safe; each names the unit where its control ran and what it measured, which is what a reviewer can open. A row with `NOT TESTED` is an honest row; a table with no empty cell, on a system nobody tried to break, is the one to doubt.
+
+<Aside type="tip" title="Remember">
+
+- Score a detector by span and by kind: precision is true positives over spans returned, recall over true spans; for logs recall comes first.
+- A checksum removes false alarms that no pattern can (here 3 digit runs that were not cards); a model finds names and misses some, so run both and read the misses.
+- Redaction removes only what the detector found: what stays readable in the log is the detector's misses.
+- A license and owner policy is a function over what the model page declares; the lists need a person who looked once at each maker.
+- The Act's questions come in order: prohibited, listed high-risk area, transparency; a use can be in several, and the dates are in the source, which moved them once.
+- A system card is checked for gaps, a size states its assumptions, and a threat table keeps its empty cells.
+
+**Common trap:** a redacted log is a safe log. With both detectors 7 of the 52 true spans were still readable in the redacted notes, and the count is a floor.
+
+</Aside>
+
+## Finish it
+
+<Exercise id="ml-engineer-ai-in-an-organization-1">
+
+**Notes that still leak.** Write `leaking_notes(detect)`: redact every note with the detector (`redact`) and count the notes in which at least one true span is still readable (its text is still in the redacted note). Put `[leaking notes with detect_regex alone, leaking notes with detect_spacy alone]` in the list `answer_1`. Expected: `answer_1` is a list of two whole numbers.
+
+```python
+def leaking_notes(detect):
+    total = 0
+    for text, gold in NOTES:
+        redacted = redact(text, detect(text))
+        # replace this comment: add 1 when any true span of this note is still in `redacted`
+    return total
+
+
+answer_1 = None  # replace None with [leaking_notes(detect_regex), leaking_notes(detect_spacy)]
+```
+
+<details>
+<summary>Hint</summary>
+
+`still_readable` of unit 1 counts spans; here the count is of notes, so use `any(...)` over the true spans of one note.
+
+</details>
+
+<details>
+<summary>Half-solution</summary>
+
+```python
+total += any(text[s:e] in redacted for s, e, _ in gold)
+```
+
+</details>
+
+<Solution>
+
+```python
+def leaking_notes(detect):
+    total = 0
+    for text, gold in NOTES:
+        redacted = redact(text, detect(text))
+        total += any(text[s:e] in redacted for s, e, _ in gold)
+    return total
+
+
+answer_1 = [leaking_notes(detect_regex), leaking_notes(detect_spacy)]
+```
+
+[25, 29]: with the regular expressions alone, every note that holds a name still leaks, and so do the notes with the spelled-out email and phone number; with spaCy alone, every note with an email address, a phone number or a card still leaks, and so does each note whose name the model missed. The two detectors miss different things, which is why the log writer runs both. The count is of notes, not of spans: a note with two leaking spans counts once.
+
+</Solution>
+
+</Exercise>
+
+## On your own
+
+<Exercise id="ml-engineer-ai-in-an-organization-2">
+
+**Size a bigger desk.** Before you start, say whether doubling the answer length at the same request rate will double the servers needed. Then write the cell yourself, in the empty cell of the notebook, with `servers_needed` of unit 3: 9,000 requests a day, 100 tokens an answer, 25 percent of the day's requests in the busiest hour, one server at 12.8 tokens a second, and a utilization of 0.5. Put the tokens a second the busiest hour needs (1 decimal) and the number of servers in the list `answer_2`. Expected: `answer_2` is a list of two numbers.
+
+<details>
+<summary>Hint</summary>
+
+`servers_needed(...)` returns a dictionary with the keys `peak_tokens_per_second` and `servers`.
+
+</details>
+
+<details>
+<summary>Half-solution</summary>
+
+```python
+size = servers_needed(9000, 100, 0.25, 12.8, 0.5)
+answer_2 = [size['peak_tokens_per_second'], ...]
+```
+
+</details>
+
+<Solution>
+
+```python
+size = servers_needed(9000, 100, 0.25, 12.8, 0.5)
+answer_2 = [size['peak_tokens_per_second'], size['servers']]
+```
+
+[62.5, 10]: 9,000 times 0.25 is 2,250 requests in the busiest hour, times 100 tokens, over 3,600 seconds, is 62.5 tokens a second; one server delivers 12.8 times 0.5 = 6.4, so 62.5 over 6.4 is 9.8, rounded up to 10. Doubling the answer length doubles the tokens needed each second, so it about doubles the servers (the rounding up can add one).
+
+</Solution>
+
+</Exercise>
+
+## Check yourself
+
+1. Without looking back: a detector for card numbers reports a precision of 1.0 and a recall of 0.5 on a test set that holds every format that occurs. Is it good enough to protect a log? What do you change?
+
+   <details>
+   <summary>answer</summary>
+
+   No: half of the cards pass into the log, and for a log a miss leaks data while a false alarm only hides a harmless word. Widen what it accepts (more formats, spaces and dashes) and keep the checksum to remove the false alarms that widening brings, then score again on the same test set.
+
+   </details>
+
+<Exercise id="ml-engineer-ai-in-an-organization-3">
+
+**Spot the flaw.** A colleague writes `colleague_card = re.compile(r"\d{16}")` and reports "recall 1.0 on cards" after trying it on four numbers typed without spaces. Score it on the forty notes with `score` of unit 1: the recall and the precision for the kind `CARD` of a detector that uses the colleague's expression (no checksum, spans matched exactly), each rounded to 3 decimals. Put `[recall, precision]` of the colleague's detector in `answer_3`. Expected: `answer_3` is a list of two numbers.
+
+```python
+colleague_card = re.compile(r"\d{16}")
+
+
+def detect_colleague(text):
+    return [(m.start(), m.end(), "CARD") for m in colleague_card.finditer(text)]
+
+
+answer_3 = None  # replace None with [the recall of detect_colleague for CARD, its precision]
+```
+
+<details>
+<summary>Hint</summary>
+
+`score(detect)` returns for each kind a tuple `(true positives, false positives, false negatives, precision, recall)`.
+
+</details>
+
+<details>
+<summary>Half-solution</summary>
+
+```python
+answer_3 = [score(detect_colleague)["CARD"][4], ...]
+```
+
+</details>
+
+<Solution>
+
+```python
+colleague_card = re.compile(r"\d{16}")
+
+
+def detect_colleague(text):
+    return [(m.start(), m.end(), "CARD") for m in colleague_card.finditer(text)]
+
+
+answer_3 = [score(detect_colleague)["CARD"][4], score(detect_colleague)["CARD"][3]]
+```
+
+[0.167, 0.5]: the colleague's expression finds only a card typed as 16 digits in a row, one of the six, so its recall is 0.167; and it also takes the 16-digit loyalty number, which is not a card, so its precision is 0.5. The four test numbers were all of the easy kind. A recall measured on four cases of one kind says nothing about the others: the test set has to contain the formats that occur, and a checksum is what removes the loyalty number.
+
+</Solution>
+
+</Exercise>
+
+**Can you do it?** *I can score a personal-data detector by span and by kind, count what stays readable after redaction, write a license and owner policy as a function, sort a use into the tiers of the EU AI Act and name where the amending regulation moved the dates, and keep a system card, a size and a threat table with its empty cells.*
+Test: Exercise ml-engineer-ai-in-an-organization-2, done from the notebook without opening the hints.
+
+The pattern to remember: **score by span and kind, count what the redaction left, make each rule a function that runs before the pin, and keep a table that shows what was never tested.** This is the last lesson of the ML Engineer upgrade; the main path of the track ends at the capstone, [*Capstone: ship it and prove it works*](/ml-engineer/ml-capstone/) (MLE16).

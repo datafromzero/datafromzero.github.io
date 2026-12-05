@@ -86,7 +86,7 @@ describe('deep dives in the real content and the sidebar', () => {
 	test('the sidebar nests the deep dive as a collapsed, labeled group after the main path', () => {
 		for (const [label, id, codes] of [
 			['Data Engineer', 'data-engineer', /^DE2\d[ab]?$/],
-			['ML / AI Engineer', 'ml-engineer', /^MLE2\d[ab]?$/],
+			['ML / AI Engineer', 'ml-engineer', /^MLE[23]\d[ab]?$/],
 		] as const) {
 			const items = buildSidebar(true).find((g) => g.label === label)!.items;
 			const last = items[items.length - 1] as { label: string; collapsed?: boolean; items: { attrs?: Record<string, string> }[] };

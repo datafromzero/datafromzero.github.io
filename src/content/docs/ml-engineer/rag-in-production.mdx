@@ -1,0 +1,831 @@
+---
+id: ml-engineer-rag-in-production
+title: 'RAG in production: real documents, a store, freshness and access'
+short_title: RAG in production
+description: 'Ingest lessons with the facts a citation needs, search them in DuckDB with filters, update by content hash, and measure what a reranker costs.'
+stage: ml-engineer
+order: 300
+level: advanced
+duration: 125
+objectives:
+  - Turn Markdown, HTML and PDF text into chunks that keep a title, a working link with an anchor, a section, a status and a content hash
+  - Search chunks in DuckDB with an HNSW index, and measure what a filter does to recall and to the length of the result list
+  - Update an index by content hash in both directions, and show with a count what stale and deleted chunks do to the citations
+  - Measure what a cross-encoder reranker buys and what it costs in milliseconds for 5, 10, 20 and 40 candidates
+prerequisites:
+  - ml-engineer-embeddings-and-semantic-search-in-depth
+  - ml-engineer-rag-retrieval-pipeline
+  - ml-engineer-llm-and-rag-evaluation
+notebook: notebooks/ml-engineer/ml-engineer-rag-in-production.ipynb
+reviewed: 2026-12-05
+sources:
+  - title: 'DuckDB documentation: Vector Similarity Search Extension, version 2.0 (accessed 2026-12-05)'
+    url: https://duckdb.org/docs/2.0/core_extensions/vss.html
+  - title: 'pypdf documentation: Extract Text from a PDF (accessed 2026-12-05)'
+    url: https://pypdf.readthedocs.io/en/stable/user/extract-text.html
+  - title: 'Malkov and Yashunin, Efficient and robust approximate nearest neighbor search using Hierarchical Navigable Small World graphs (arXiv 1603.09320, abstract, accessed 2026-12-05)'
+    url: https://arxiv.org/abs/1603.09320
+status: draft
+---
+
+TODO(owner): Draft written by the team (D24); the owner edits and approves. Environment: a Colab notebook on a free CPU runtime (D60); it needs a network, because the lesson text is read from the site's own repository at two fixed versions (the `v1.0.0` release and the commit 804eae5) and DuckDB downloads its `vss` extension. What ran: the whole notebook from the top with the solutions injected, four times, on a shared 4-core Linux machine with two CPU threads (Python 3.13.18, duckdb 2.0.0 with `vss`, sentence-transformers 6.3.0, transformers 5.24.1, torch 2.15.0+cpu, pypdf 7.2.0, beautifulsoup4 4.15.0); a run takes 133 to 166 seconds. Every count in the lesson (chunks, recalls, short lists, stale citations, answer hits) was identical in all four runs; the milliseconds were not, because other jobs were running on the machine, and the lesson says so. What did not run: Colab, Windows, macOS, a second set of library versions. Left out on purpose: the optional comparison with IBM's `granite-embedding-reranker-english-r2` (not run, so nothing is claimed), pgvector (not run), the renamed-URL case from `src/redirects.ts` (not built), OCR, scanned PDFs and tables. The HTML page and the PDF are two tiny demos written in the notebook (the PDF by a 15-line writer): a PDF from a word processor, with columns, headers and footers, was not tried. The role filter uses an invented rule (the Python stage is "for staff only"). The 16 golden questions are those of lesson MLE10; their answer chunks are the chunks of the right lesson that contain a phrase we chose by hand from the text. The anchor check reads the live site on the day of the run, so a later edit of a heading can change its count. The reasoning in unit 3 about a chunk that moves to another lesson (same hash, old link) was not run. Open questions left for the owner: how DuckDB applies a filter together with the HNSW index (the plan shows an index scan and the recall is 1.0 with a filter, but the docs do not say how, and the cause was not looked into), and why compaction changed nothing in the cell's output after 11 deletions. Sources: the Beautiful Soup documentation was dropped after the D62 check of every cited page; the other three pages were opened and checked for the D62 names.
+
+## The question
+
+The help-desk assistant of the earlier lessons read a few pages of notes. A real one reads a whole site, the site changes every week, and some pages are for some readers only. Here the documents are the 88 lessons of the SQL, Excel and Python stages (CC BY 4.0), read at two points in time: the `v1.0.0` release and a later commit, 23 more chunks of text after the edits. Three things go wrong with such a system if nobody measures them. The citation is a link that points at nothing. A filter on the search gives a list that is short or leaks the wrong rows. The index keeps answering from a paragraph that was deleted last week.
+
+*Can you ingest real documents with the facts a citation needs, search them in a <Term id="glossary-duckdb">DuckDB</Term> table with a filter, keep the index fresh without rebuilding it, and say in milliseconds what a reranker costs?*
+
+By the end you can build chunks with a working link, measure a filtered index against an exact scan, update an index by content hash, show by a count what a stale chunk does, and put a price on a rerank.
+
+<Aside type="note" title="You already know this">
+
+**Match.** In *A retrieval pipeline* (MLE9) a chunk was text with a source, in *Embeddings and semantic search in depth* (MLE25) an index was judged by its recall against an exact scan and a cross-encoder reordered the short list, and in *Evaluating LLM and RAG systems* (MLE10) a golden set showed where a failure sat. Here the same four tools meet documents that change.
+
+**Diverge.** Those lessons held the corpus still. Here it moves: a paragraph is edited, a lesson is deleted, a reader may see only part of it. The tests are no longer only "is the answer in the top k" but "is every citation still true" and "did the filter leave the list full".
+
+</Aside>
+
+## Warm-up
+
+Try each one from memory, then open the answer. Forgot? Follow the link back to that part of the lesson: looking back is part of the review.
+
+1. In lesson [*A retrieval pipeline*](/ml-engineer/rag-retrieval-pipeline/#1-chunk-size) (MLE9), why is a lesson cut into chunks before it is embedded, instead of embedding each whole lesson?
+
+   <details>
+   <summary>answer</summary>
+
+   A chunk is the unit that is found and handed to the model as context. One vector for a whole lesson mixes every topic of it, so a question about one paragraph does not land near it, and the model would receive far more text than it needs.
+
+   </details>
+
+2. In lesson [*Embeddings and semantic search in depth*](/ml-engineer/embeddings-and-semantic-search-in-depth/#2-exact-search-approximate-search-and-recall) (MLE25), what is the recall of an approximate index, and what do you compare it with?
+
+   <details>
+   <summary>answer</summary>
+
+   Of the true nearest chunks, found by an exact scan of all of them, the share that the index returns.
+
+   </details>
+
+3. In lesson [*Evaluating LLM and RAG systems*](/ml-engineer/llm-and-rag-evaluation/#1-a-golden-set-and-three-checks) (MLE10), the three checks of an answer were *retrieved*, *matches* and *cites*. Which of them fails when the link of a chunk points at a page that has no such section?
+
+   <details>
+   <summary>answer</summary>
+
+   *Cites*: the answer may be right and the right chunk found, but a reader cannot follow the citation.
+
+   </details>
+
+## The big idea
+
+A chunk that cannot be cited, filtered, updated or deleted is not ready for production: keep with every chunk where it came from, put the filter in the query, update by content hash in both directions, and measure what each extra step costs.
+
+## Learn by doing
+
+About 125 minutes, 3 new ideas: ingesting documents with the facts a citation needs, a filtered index that you measure against an exact scan, and keeping it fresh (updates by hash, deletes, and the price of a rerank). The notebook is `ml-engineer-rag-in-production.ipynb`; every number below is from a run of it, on a shared 4-core machine with two CPU threads, in about two and a half minutes. It needs a network. Reading 176 pages and embedding 1,153 chunks are the long cells.
+
+<OpenInColab />
+
+The first cell reads the lessons at both versions and builds the chunks. Run it as it is.
+
+```python
+SKIP_SECTIONS = {"Warm-up", "Finish it", "On your own", "Check yourself"}
+SQL8 = ["null-handling", "group-by-having", "inner-join", "left-join-anti-join", "window-functions", "ctes", "dates-and-time", "case-expressions"]
+OTHERS = {
+    "sql": ["access-and-injection", "aggregate-functions", "ai-assisted-queries", "cohort-retention", "conditional-aggregation", "create-table-constraints", "deduplicate-latest-record",
+            "designing-tables-workflow", "expressions-and-types", "from-spreadsheet-to-sql", "funnels", "indexes-and-explain", "join-fanout", "lag-lead-moving-windows", "modify-data-transactions",
+            "normalization", "query-execution-order", "rank-top-n", "reading-er-diagrams", "recursive-ctes-date-spine", "relational-model", "scaling-and-nosql", "select-sort-limit",
+            "self-and-multi-table-joins", "set-operations", "star-schema", "subqueries", "text-functions", "triggers-and-procedures", "views", "where-filtering"],
+    "excel": ["ai-draft-and-verify", "cell-references", "charts-that-tell-the-truth", "cleaning-workflow", "conditional-totals", "date-functions", "dynamic-arrays", "first-formulas",
+              "formula-errors-and-auditing", "grid-and-tidy-layout", "if-logic", "legacy-lookups", "numbers-dates-text-types", "one-screen-report", "pivot-grouping-and-share", "pivottables-build",
+              "power-query-basics", "rules-and-validation", "sheets-query-bridge", "tables-sort-filter", "text-functions", "xlookup"],
+    "python": ["ai-assisted-code", "apis-and-web-data", "cafe-quarterly-pack", "charts-matplotlib", "charts-seaborn", "conditionals", "dataframe-first-look", "dicts-and-sets", "environments-and-pip",
+               "errors-and-debugging", "files-and-tables", "first-notebook", "functions-and-modules", "lists-and-loops", "notebook-to-script", "numpy-vectorization", "pandas-dates-and-resample",
+               "pandas-derived-columns", "pandas-groupby-aggregate", "pandas-merge-and-validate", "pandas-missing-data-and-types", "pandas-reshape-wide-long", "pandas-select-and-filter",
+               "pandas-text-cleaning", "pandas-transform-rank-rolling", "strings", "values-and-types"],
+}
+LESSONS = [("sql", slug) for slug in SQL8] + [(area, slug) for area, slugs in OTHERS.items() for slug in slugs]
+
+
+def front_matter(raw):
+    """The fields of the YAML header that a citation needs (the lessons use plain one-line values)."""
+    head = re.match(r"---\n(.*?)\n---\n", raw, re.S).group(1)
+    field = lambda name: re.search(rf"^{name}: *'?(.*?)'?$", head, re.M).group(1)
+    return {"id": field("id"), "title": field("title"), "status": field("status"), "reviewed": field("reviewed")}
+
+
+def anchor(heading):
+    """The link anchor of a heading as the site writes it: lowercase, characters other than letters, digits, underscores, spaces and hyphens dropped, each space a hyphen."""
+    return re.sub(r" ", "-", re.sub(r"[^\w\s-]", "", heading.lower()))
+
+
+def paragraphs(raw):
+    """(section heading, paragraph) pairs of the prose of one lesson."""
+    raw = re.sub(r"\A---\n.*?\n---\n", "", raw, flags=re.S)
+    raw = re.sub(r"<figure.*?</figure>|<svg.*?</svg>|<RunSQL.*?/>|```.*?```", "", raw, flags=re.S)
+    found, section = [], ""
+    for block in re.split(r"\n\s*\n", raw):
+        block = block.strip()
+        if block.startswith("#"):
+            section = block.lstrip("#").strip()
+        elif block and section not in SKIP_SECTIONS and not block.startswith(("<", "|", "{/*")):
+            block = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", re.sub(r"<[^>]+>", "", block)).replace("*", "").replace("`", "")
+            block = re.sub(r"\s+", " ", block).strip()
+            if len(block.split()) >= 8:
+                found.append((section, block))
+    return found
+
+
+def chunks_of(paras, target=120):
+    """Join paragraphs of one section until about `target` words."""
+    out, current, words, head = [], [], 0, ""
+    for section, text in paras:
+        size = len(text.split())
+        if current and (words + size > target or section != head):
+            out.append((head, " ".join(current)))
+            current, words = [], 0
+        if not current:
+            head = section
+        current.append(text)
+        words += size
+    if current:
+        out.append((head, " ".join(current)))
+    return out
+
+
+def load(ref):
+    """Every chunk of the 88 lessons at one version, with the metadata a citation and an update need."""
+    docs = []
+    for area, slug in LESSONS:
+        with urllib.request.urlopen(f"{RAW}{ref}/src/content/docs/{area}/{slug}.mdx", timeout=60) as response:
+            raw = response.read().decode("utf-8")
+        meta = front_matter(raw)
+        for head, text in chunks_of(paragraphs(raw)):
+            docs.append({"doc": meta["id"], "title": meta["title"], "status": meta["status"], "reviewed": meta["reviewed"], "stage": area,
+                         "url": f"https://datafromzero.github.io/{area}/{slug}/" + (f"#{anchor(head)}" if head else ""), "section": head, "text": text,
+                         "hash": hashlib.sha256(text.encode()).hexdigest()[:12]})
+    return docs
+
+
+OLD = load(OLD_REF)
+NEW = load(NEW_REF)
+print(len(OLD), "chunks at", OLD_REF, "|", len(NEW), "chunks at the later commit |", len({c["doc"] for c in OLD}), "lessons")
+print({stage: sum(c["stage"] == stage for c in OLD) for stage in ("sql", "excel", "python")}, {s for c in OLD for s in [c["status"]]})
+```
+
+```text
+1153 chunks at v1.0.0 | 1176 chunks at the later commit | 88 lessons
+{'sql': 537, 'excel': 258, 'python': 358} {'published'}
+```
+
+The prints say that the release holds 1,153 chunks (537 from the SQL lessons, 258 from Excel, 358 from Python, all marked `published`) and that the later commit holds 1,176.
+
+### 1. Ingest with where it came from
+
+**Idea.** A chunk with only text can answer a question, but it cannot be cited, filtered, updated or deleted. So ingestion keeps beside every chunk which document it came from (`doc`), a title, a link with the anchor of its section, the section, the status and review date, and a **content hash**: a short fingerprint of the text, equal text giving an equal hash. The format of the source decides what you can keep. Markdown has headings, HTML has tags to strip, and a PDF gives lines of text.
+
+**Try it:** look at one chunk with its metadata, then at a small page as HTML and as a PDF that the cell builds. Beautiful Soup's `get_text()` returns the text of a page; the pypdf documentation shows `extract_text()` for a page of a PDF.
+
+```python
+example = dict(OLD[7])
+example["text"] = example["text"][:90] + " ..."
+print(json.dumps(example, indent=1))
+print(len({c["hash"] for c in OLD}), "different hashes for", len(OLD), "chunks")
+
+HTML_PAGE = "<html><body><h1>Help</h1><h2>Refunds</h2><p>Orders can be <b>refunded</b> within 14 days.</p><ul><li>Card: 5 to 7 days</li></ul><script>x = 1</script><h2>Contact</h2><p>Write to us.</p></body></html>"
+soup = BeautifulSoup(HTML_PAGE, "html.parser")
+for tag in soup(["script", "style"]):
+    tag.decompose()                                                    # scripts are not content
+sections = {}
+current = ""
+for tag in soup.find_all(["h2", "p", "li"]):
+    if tag.name == "h2":
+        current = tag.get_text(strip=True)
+    else:
+        sections.setdefault(current, []).append(tag.get_text(" ", strip=True))
+print(sections)
+
+
+def make_pdf(pages):
+    """A tiny PDF writer for this lesson: each page is a list of text lines in Helvetica 12."""
+    objects = ["<< /Type /Catalog /Pages 2 0 R >>", None, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    kids = []
+    for lines in pages:
+        text = "BT /F1 12 Tf 72 720 Td 16 TL " + " ".join("(" + l.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)") + ") Tj T*" for l in lines) + " ET"
+        kids.append(f"{len(objects) + 1} 0 R")
+        objects.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents {len(objects) + 2} 0 R /Resources << /Font << /F1 3 0 R >> >> >>")
+        objects.append(f"<< /Length {len(text)} >>\nstream\n{text}\nendstream")
+    objects[1] = f"<< /Type /Pages /Kids [{' '.join(kids)}] /Count {len(kids)} >>"
+    out, offsets = bytearray(b"%PDF-1.4\n"), []
+    for number, body in enumerate(objects, 1):
+        offsets.append(len(out))
+        out += f"{number} 0 obj\n{body}\nendobj\n".encode()
+    start = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode() + b"".join(f"{o:010d} 00000 n \n".encode() for o in offsets)
+    out += f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n".encode()
+    return bytes(out)
+
+
+pdf = make_pdf([["Refunds", "Orders can be refunded within 14 days.", "Card: 5 to 7 days."], ["Contact", "Write to us."]])
+print([page.extract_text() for page in PdfReader(io.BytesIO(pdf)).pages])
+```
+
+**Predict:** Which of the two formats still tells you where the section "Refunds" starts: the HTML dictionary, or the text the PDF reader returns? What would you have to add for the PDF?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+{
+ "doc": "sql-null-handling",
+ "title": "NULL: unknown is not zero",
+ "status": "published",
+ "reviewed": "2026-11-19",
+ "stage": "sql",
+ "url": "https://datafromzero.github.io/sql/null-handling/#2-null-inside-a-where",
+ "section": "2. NULL inside a WHERE",
+ "text": "Customer 6 has a referrer, 3, so \"different from 3\" is false for that row. Customers 1 and ...",
+ "hash": "88b8f00554ad"
+}
+1138 different hashes for 1153 chunks
+{'Refunds': ['Orders can be refunded within 14 days.', 'Card: 5 to 7 days'], 'Contact': ['Write to us.']}
+['Refunds\nOrders can be refunded within 14 days.\nCard: 5 to 7 days.', 'Contact\nWrite to us.']
+```
+
+</details>
+
+*Why:* The HTML keeps the heading as a key, `Refunds`, with its two lines under it, and the script was dropped before the text was read. The PDF reader returns `Refunds` as the first line of the page, with nothing to say it is a heading, and the second section starts a new page only because the demo put it there. To keep sections from a PDF you would need a rule of your own (a short line without a full stop, or the font size from the layout), and each rule is a guess that has to be checked. This PDF is two lines of text written by a small writer in the notebook; a PDF from a word processor, with columns, headers and footers, was not tried. Of the 1,153 chunks, 1,138 have different hashes: 15 chunks repeat the text of another chunk.
+
+A link that points at nothing is a citation nobody can follow. **Try it:** check every chunk's link against the live pages: fetch each page once and look for the anchor among its element ids. The cell compares two ways of writing the anchor: collapsing runs of spaces and trimming (a first guess), and the site's own way, one hyphen for each space.
+
+```python
+PAGES = {}
+
+
+def ids_of(page):
+    """The element ids of one live page, fetched once."""
+    if page not in PAGES:
+        request = urllib.request.Request(page, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(request, timeout=60) as response:
+            PAGES[page] = set(re.findall(r'id="([^"]+)"', response.read().decode("utf-8", "replace")))
+    return PAGES[page]
+
+
+def naive_anchor(heading):
+    return re.sub(r"\s+", "-", re.sub(r"[^\w\s-]", "", heading.lower()).strip())
+
+
+pairs = sorted({(c["url"].split("#")[0], c["section"]) for c in OLD})
+with_heading = [(page, section) for page, section in pairs if section]
+print(len(pairs), "(page, section) pairs;", len(pairs) - len(with_heading), "hold text before the first heading and link to the page itself")
+print("anchors missing on the live page, first guess:", sum(naive_anchor(section) not in ids_of(page) for page, section in with_heading), "of", len(with_heading))
+print("anchors missing on the live page, the site's rule:", sum(anchor(section) not in ids_of(page) for page, section in with_heading), "of", len(with_heading))
+```
+
+**Predict:** How many of the 583 section links will a first guess get wrong?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+640 (page, section) pairs; 57 hold text before the first heading and link to the page itself
+anchors missing on the live page, first guess: 1 of 583
+anchors missing on the live page, the site's rule: 0 of 583
+```
+
+</details>
+
+*Why:* The 640 pairs of page and section include 57 chunks that sit before the first heading of a page; their link is the page itself and has no anchor to check. Of the other 583, a first guess misses 1, and the site's rule (lowercase, drop every character that is not a letter, digit, underscore, space or hyphen, then one hyphen for each space) misses none. That is the answer for these pages on the day of the run, not a proof for the next heading anyone writes: a rule that is nearly right is still wrong for some headings, which is why the check exists. Run it again whenever the site changes.
+
+### 2. An index, a filter and a rerank
+
+**Idea.** An **HNSW index** (Malkov and Yashunin's hierarchical navigable small world graph, a layered graph that is walked toward the query) finds close <Term id="glossary-vector">vectors</Term> without comparing with all of them. Its answers can miss a true neighbor, so you measure its recall against an exact scan. A filter (`WHERE stage = 'python'`) makes the question harder, and a filter applied after the top 10 are chosen can leave you with fewer than 10 or none. DuckDB documents the `vss` extension as experimental, and says deletes are only marked in the index until you compact it. A **reranker** (a cross-encoder, lesson MLE25) reads the question and each candidate together and reorders the few the index returned; it costs milliseconds for each candidate.
+
+**Try it:** embed the chunks, build the table with an index, and for questions made from every distinct section heading (a question for each chunk's own topic) compare the index with an exact scan: with no filter, with a stage filter and with a filter on one lesson. The filter is written in SQL, before the ranking.
+
+```python
+encoder = SentenceTransformer(ENCODER[0], revision=ENCODER[1], device="cpu")
+start = time.perf_counter()
+V_OLD = encoder.encode([c["text"] for c in OLD], batch_size=64).astype("float32")
+print("embedded", V_OLD.shape, "in", round(time.perf_counter() - start), "s")
+HEADS = sorted({c["section"] for c in OLD})
+Q_HEADS = encoder.encode(HEADS, batch_size=64).astype("float32")
+print(len(HEADS), "distinct headings as questions")
+
+
+def fresh_db(docs, vectors):
+    """An in-memory DuckDB table of chunks with an HNSW index on the vectors (cosine distance)."""
+    con = duckdb.connect()
+    con.sql("INSTALL vss")
+    con.sql("LOAD vss")
+    con.sql("CREATE TABLE chunks (id INTEGER, doc VARCHAR, stage VARCHAR, section VARCHAR, hash VARCHAR, v FLOAT[384])")
+    con.executemany("INSERT INTO chunks VALUES (?, ?, ?, ?, ?, ?)", [(i, c["doc"], c["stage"], c["section"], c["hash"], vectors[i].tolist()) for i, c in enumerate(docs)])
+    con.sql("CREATE INDEX hn ON chunks USING HNSW (v) WITH (metric = 'cosine')")
+    return con
+
+
+con = fresh_db(OLD, V_OLD)
+
+
+def search(con, q, k=10, where=""):
+    """The ids of the k nearest chunks, the filter written in SQL before the ranking."""
+    sql = f"SELECT id FROM chunks {where} ORDER BY array_cosine_distance(v, ?::FLOAT[384]) LIMIT {k}"
+    return [row[0] for row in con.sql(sql, params=[q.tolist()]).fetchall()]
+
+
+STAGES = np.array([c["stage"] for c in OLD])
+DOCS = np.array([c["doc"] for c in OLD])
+CASES = [("no filter", "", np.ones(len(OLD), bool)), ("stage = python", "WHERE stage = 'python'", STAGES == "python"), ("one lesson", "WHERE doc = 'sql-ctes'", DOCS == "sql-ctes")]
+FILTERED = {}
+for name, where, mask in CASES:
+    recalls, short, millis = [], 0, []
+    plan = con.sql(f"EXPLAIN SELECT id FROM chunks {where} ORDER BY array_cosine_distance(v, ?::FLOAT[384]) LIMIT 10", params=[Q_HEADS[0].tolist()]).fetchall()[0][1]
+    for q in Q_HEADS:
+        start = time.perf_counter()
+        got = set(search(con, q, 10, where))
+        millis.append(1000 * (time.perf_counter() - start))
+        scores = np.where(mask, V_OLD @ q, -9.0)                               # the exact scan: the true nearest allowed chunks
+        truth = set(np.argsort(-scores)[:min(10, int(mask.sum()))].tolist())
+        recalls.append(len(got & truth) / len(truth))
+        short += len(got) < len(truth)
+    FILTERED[name] = (round(statistics.mean(recalls), 3), short, round(statistics.median(millis), 2))
+    print(f"{name:15} allowed {int(mask.sum()):5d}  recall@10 {FILTERED[name][0]}  short lists {short}  median {FILTERED[name][2]} ms  index scan in the plan: {'hnsw index scan' in plan.lower()}")
+```
+
+**Predict:** Will the recall with a filter be lower than with none, equal, or higher? Will the lists with a filter come back short?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+embedded (1153, 384) in 27 s
+320 distinct headings as questions
+no filter       allowed  1153  recall@10 0.988  short lists 0  median 2.25 ms  index scan in the plan: True
+stage = python  allowed   358  recall@10 1.0  short lists 0  median 2.72 ms  index scan in the plan: True
+one lesson      allowed    12  recall@10 1.0  short lists 0  median 2.88 ms  index scan in the plan: True
+```
+
+</details>
+
+*Why:* The 320 questions are the 320 distinct headings. With no filter the index finds 98.8 percent of the true 10 nearest chunks. With a filter that allows 358 of the 1,153 chunks (the Python stage) or only 12 (one lesson) it finds all of them (recall 1.0), no list is short, and the plan for each query contains an HNSW index scan. DuckDB's page does not say how a filter meets the index, so this is a measurement on this table, not a rule. The query took 2 to 3 milliseconds at the median in this run.
+
+**Predict:** Now the other way: take the nearest chunks of the *whole* table and keep only the rows of the Python stage afterwards, as a program that filters after the search would. Will the recall against the true 10 nearest Python chunks be near the numbers above, or much lower? And with the 30 or 100 nearest taken first?
+
+```python
+for fetch in (10, 30, 100):
+    recalls, short = [], 0
+    for q in Q_HEADS:
+        wide = search(con, q, fetch)
+        got = [i for i in wide if STAGES[i] == "python"][:10]
+        scores = np.where(STAGES == "python", V_OLD @ q, -9.0)
+        truth = set(np.argsort(-scores)[:10].tolist())
+        recalls.append(len(set(got) & truth) / 10)
+        short += len(got) < 10
+    print(f"keep the python rows among the nearest {fetch:3d}: recall@10 {statistics.mean(recalls):.3f}, short lists {short} of {len(Q_HEADS)}")
+
+PUBLIC = "WHERE stage <> 'python'"                  # an invented rule for this lesson: the Python stage is for staff only
+leak = sum(STAGES[i] == "python" for q in Q_HEADS for i in search(con, q, 3))
+before = sum(len(search(con, q, 3, PUBLIC)) for q in Q_HEADS)
+after = sum(len([i for i in search(con, q, 10) if STAGES[i] != "python"][:3]) for q in Q_HEADS)
+print(f"no role filter: {leak} of {3 * len(Q_HEADS)} top-3 slots are staff chunks | public, filter in the query: {before} slots filled | public, filter after the top 10: {after} slots filled")
+```
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+keep the python rows among the nearest  10: recall@10 0.327, short lists 304 of 320
+keep the python rows among the nearest  30: recall@10 0.693, short lists 191 of 320
+keep the python rows among the nearest 100: recall@10 0.990, short lists 6 of 320
+no role filter: 360 of 960 top-3 slots are staff chunks | public, filter in the query: 960 slots filled | public, filter after the top 10: 883 slots filled
+```
+
+</details>
+
+*Why:* Filtering after the top 10 gives a recall of 0.327, and 304 of the 320 lists are short, because most of the 10 nearest chunks of the whole table are not Python chunks. Taking the 30 nearest first gives 0.693 and takes 100 to get to 0.990 with 6 short lists, at the price of a longer search and a rule you had to guess ("how many is enough?") that depends on how rare the allowed rows are. The last line shows why it matters for access: with an invented rule that the Python stage is for staff only, 360 of the 960 top-3 slots of an unfiltered search hold a staff chunk; with the filter in the query all 960 slots are filled with public chunks, and with the filter after the top 10 only 883 are. The role has to be applied in the query, before the ranking, and not after.
+
+**Try it:** the 16 golden questions of lesson MLE10, each with the phrases of the chunk that holds its answer. For each question the answer chunks are those of its lesson that contain a phrase. Count how often an answer chunk is in the top 1, 3 and 10 of the index, then rerank the top 10 with the cross-encoder and time it for 5, 10, 20 and 40 candidates.
+
+```python
+GOLD30 = [
+ [
+  "Why does a NOT IN list that holds a NULL return no rows?",
+  "sql-null-handling",
+  [
+   "When the list holds a NULL, a value that is not in it gets NULL, not true"
+  ]
+ ],
+ [
+  "Do aggregate functions such as AVG count missing values?",
+  "sql-null-handling",
+  [
+   "Most aggregate functions skip NULL",
+   "Most SQL aggregate functions ignore NULL"
+  ]
+ ],
+ [
+  "In which order does SQL work through the clauses of a query?",
+  "sql-group-by-having",
+  [
+   "SQL works through the clauses in this order: FROM, WHERE, GROUP BY"
+  ]
+ ],
+ [
+  "What does every group become after GROUP BY?",
+  "sql-group-by-having",
+  [
+   "every group becomes one row",
+   "turns every group into a single row"
+  ]
+ ],
+ [
+  "What does the ON condition of a join name?",
+  "sql-inner-join",
+  [
+   "ON names the key on each side"
+  ]
+ ],
+ [
+  "Is JOIN on its own the same as INNER JOIN?",
+  "sql-inner-join",
+  [
+   "JOIN alone means the same as INNER JOIN"
+  ]
+ ],
+ [
+  "What goes in the right table's columns when a row of a LEFT JOIN finds no match?",
+  "sql-left-join-anti-join",
+  [
+   "with NULL (an empty value, S4) in every column of the right table"
+  ]
+ ],
+ [
+  "What does a RIGHT JOIN keep that an inner join drops?",
+  "sql-left-join-anti-join",
+  [
+   "RIGHT keeps the right table's unpaired rows"
+  ]
+ ],
+ [
+  "What does PARTITION BY do inside OVER?",
+  "sql-window-functions",
+  [
+   "it fences the rows into blocks",
+   "PARTITION BY picks the block"
+  ]
+ ],
+ [
+  "Which rows does the default frame cover when OVER has an ORDER BY?",
+  "sql-window-functions",
+  [
+   "With an ORDER BY and nothing else, the frame runs from the block's first row to the current row",
+   "from the first row to the current row, ties included"
+  ]
+ ],
+ [
+  "How do you add a second step after the first step of a CTE?",
+  "sql-ctes",
+  [
+   "After a comma, the next step is defined the same way",
+   "commas separate the steps"
+  ]
+ ],
+ [
+  "How do you debug one step of a chain of CTEs?",
+  "sql-ctes",
+  [
+   "point the last SELECT at one step and run it"
+  ]
+ ],
+ [
+  "Does date_trunc round to the nearest month?",
+  "sql-dates-and-time",
+  [
+   "It cuts down, never up"
+  ]
+ ],
+ [
+  "What does the isodow function return?",
+  "sql-dates-and-time",
+  [
+   "isodow (the weekday number, Monday = 1 to Sunday = 7)"
+  ]
+ ],
+ [
+  "Which test should come first in a CASE when two tests overlap?",
+  "sql-case-expressions",
+  [
+   "write the strictest test first"
+  ]
+ ],
+ [
+  "What does the ELSE branch of a CASE give?",
+  "sql-case-expressions",
+  [
+   "An optional ELSE gives the value for a row that none of the tests accepts"
+  ]
+ ]
+]
+```
+
+```python
+ANSWER_IDS = [{i for i, c in enumerate(OLD) if c["doc"] == doc and any(p in c["text"] for p in phrases)} for _, doc, phrases in GOLD30]
+Q_GOLD = encoder.encode([q for q, _, _ in GOLD30]).astype("float32")
+reranker = CrossEncoder(RERANKER[0], revision=RERANKER[1], device="cpu")
+
+
+def hits(rankings, k):
+    return sum(bool(set(ranking[:k]) & ids) for ranking, ids in zip(rankings, ANSWER_IDS))
+
+
+by_index = [search(con, q, 10) for q in Q_GOLD]
+reranked, millis = [], []
+for (question, _, _), ids in zip(GOLD30, by_index):
+    start = time.perf_counter()
+    scores = reranker.predict([(question, OLD[i]["text"]) for i in ids], batch_size=16)
+    millis.append(1000 * (time.perf_counter() - start))
+    reranked.append([ids[j] for j in np.argsort(-scores)])
+print("answer chunk in the top k (of 16 questions)      k=1  k=3  k=10")
+print("index only                                      ", [hits(by_index, k) for k in (1, 3, 10)])
+print("index top 10, then reranked                     ", [hits(reranked, k) for k in (1, 3, 10)])
+print(f"rerank of 10 candidates: median {statistics.median(millis):.0f} ms, slowest {max(millis):.0f} ms")
+for n in (5, 10, 20, 40):
+    timings = []
+    for (question, _, _), q in zip(GOLD30, Q_GOLD):
+        ids = search(con, q, n)
+        start = time.perf_counter()
+        reranker.predict([(question, OLD[i]["text"]) for i in ids], batch_size=16)
+        timings.append(1000 * (time.perf_counter() - start))
+    print(f"{n:2d} candidates: median {statistics.median(timings):6.0f} ms, p95 {sorted(timings)[math.ceil(0.95 * len(timings)) - 1]:6.0f} ms")
+```
+
+**Predict:** How many of the 16 questions will have an answer chunk at rank 1 with the index alone, and how many after the rerank? Will the time grow in proportion to the number of candidates?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+answer chunk in the top k (of 16 questions)      k=1  k=3  k=10
+index only                                       [4, 8, 12]
+index top 10, then reranked                      [6, 11, 12]
+rerank of 10 candidates: median 213 ms, slowest 359 ms
+ 5 candidates: median     72 ms, p95    102 ms
+10 candidates: median    160 ms, p95    340 ms
+20 candidates: median    325 ms, p95    583 ms
+40 candidates: median    674 ms, p95   1538 ms
+```
+
+</details>
+
+*Why:* The index alone puts an answer chunk first for 4 questions of 16, in the top 3 for 8 and in the top 10 for 12. The rerank moves 2 more questions to rank 1 and 3 more into the top 3, and cannot change the top 10, since it only reorders them: the 4 questions whose answer chunk is not among the 10 are out of its reach. With 16 questions each one is 6 percentage points, so this shows a direction, not a size. The time is roughly proportional to the candidates at the median (72, 160, 325 and 674 milliseconds for 5, 10, 20 and 40). The p95 column is not clean: with 16 values the nearest-rank p95 is the largest value, which makes it the slowest single request, and on this shared machine it moves from run to run. The 213 milliseconds in the first line (the median over the 16 questions for 10 candidates) includes the warm-up of the model on its first calls, which is why it differs from the 160 in the table below it. In four runs of the notebook that first median was 165, 213, 300 and 333 milliseconds, so a figure from one run is a figure about that moment. Set a budget before you look (for example "search plus rerank at most 300 milliseconds for 95 percent of requests") and measure on the machine that will serve.
+
+### 3. Keep it fresh
+
+**Idea.** Lessons change, and re-embedding every chunk on every change is slow and hides what changed. Instead compare the **hashes** of the two versions: a chunk whose hash is in both stays, a hash only in the old version is deleted, a hash only in the new version is embedded and inserted. Skip the delete and the index keeps answering from text that no longer exists (a **stale** chunk) and cites it. A deleted row is never returned, but DuckDB says an HNSW index only marks it deleted until `PRAGMA hnsw_compact_index` is called.
+
+**Try it:** the index holds the old version. Count the results (the top 3 for the heading of every chunk of the *new* version) that are chunks no longer in the new text. Then update by hash, and count again.
+
+```python
+NEW_HASHES = {c["hash"] for c in NEW}
+HEADS_NEW = sorted({c["section"] for c in NEW})
+Q_NEW = encoder.encode(HEADS_NEW, batch_size=64).astype("float32")
+
+
+def stale_count(con, queries, k=3):
+    """How many of the top-k results of these questions are chunks that are no longer in the new text."""
+    return sum(row[0] not in NEW_HASHES for q in queries for row in con.sql(f"SELECT hash FROM chunks ORDER BY array_cosine_distance(v, ?::FLOAT[384]) LIMIT {k}", params=[q.tolist()]).fetchall())
+
+
+OLD_HASHES = {c["hash"]: i for i, c in enumerate(OLD)}
+GONE = [h for h in OLD_HASHES if h not in NEW_HASHES]
+FRESH = [c for c in NEW if c["hash"] not in OLD_HASHES]
+print(f"{len(GONE)} hashes only in the old version, {len(FRESH)} only in the new one, {len(NEW_HASHES & set(OLD_HASHES))} in both")
+print("stale citations among the top 3 of", len(Q_NEW), "questions before the update:", stale_count(con, Q_NEW))
+
+
+def update_by_hash(con, fresh, gone, next_id):
+    """Delete the chunks whose text is gone, embed and insert only the new ones. Returns the seconds spent embedding."""
+    start = time.perf_counter()
+    vectors = encoder.encode([c["text"] for c in fresh], batch_size=64).astype("float32") if fresh else np.zeros((0, 384), "float32")
+    embed_s = time.perf_counter() - start
+    if gone:
+        con.executemany("DELETE FROM chunks WHERE hash = ?", [(h,) for h in gone])
+    con.executemany("INSERT INTO chunks VALUES (?, ?, ?, ?, ?, ?)", [(next_id + j, c["doc"], c["stage"], c["section"], c["hash"], vectors[j].tolist()) for j, c in enumerate(fresh)])
+    return embed_s
+
+
+embed_s = update_by_hash(con, FRESH, GONE, len(OLD))
+print(f"embedded {len(FRESH)} chunks in {embed_s:.1f} s (all {len(NEW)} would be about {len(NEW) / len(FRESH) * embed_s:.0f} s) | rows now: {con.sql('SELECT count(*) FROM chunks').fetchall()[0][0]}")
+print("stale citations after the update:", stale_count(con, Q_NEW))
+```
+
+**Predict:** How many of the 960 result slots hold a stale chunk before the update? After an update that deletes the gone chunks and embeds the new ones?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+128 hashes only in the old version, 151 only in the new one, 1010 in both
+stale citations among the top 3 of 320 questions before the update: 111
+embedded 151 chunks in 5.1 s (all 1176 would be about 40 s) | rows now: 1176
+stale citations after the update: 0
+```
+
+</details>
+
+*Why:* The edits left 128 hashes only in the old text and added 151 only in the new, with 1,010 hashes in both. Before the update 111 of the 960 top-3 slots point at text that is gone, and after it none does. Only the 151 new chunks were embedded, in 5.1 seconds; embedding all 1,176 would take about 40 seconds. The saving is small for 1,176 chunks and large for a million. One more thing to know about a hash of the text alone: if a paragraph moves to another lesson its hash stays, so the row would keep the old `doc` and the old link. Hash the link together with the text if moves matter to you. That is reasoning, not a run here.
+
+**Predict:** Delete every chunk of the lesson `sql-views` from the table. Will a question about views still return one of its chunks? Will the index report fewer entries? What does `PRAGMA hnsw_compact_index` change?
+
+```python
+ask = encoder.encode(["What is a view and when do I use one?", "How do you create a view?"]).astype("float32")
+rows = lambda: [[con.sql("SELECT doc FROM chunks ORDER BY array_cosine_distance(v, ?::FLOAT[384]) LIMIT 3", params=[q.tolist()]).fetchall()] for q in ask]
+print("before:", [[d[0] for d in r[0]] for r in rows()])
+print("index:", con.sql("SELECT count, capacity, approx_memory_usage FROM pragma_hnsw_index_info()").fetchall(), "rows:", con.sql("SELECT count(*) FROM chunks").fetchall()[0][0])
+con.sql("DELETE FROM chunks WHERE doc = 'sql-views'")
+print("after DELETE:", [[d[0] for d in r[0]] for r in rows()])
+print("index:", con.sql("SELECT count, capacity, approx_memory_usage FROM pragma_hnsw_index_info()").fetchall(), "rows:", con.sql("SELECT count(*) FROM chunks").fetchall()[0][0])
+con.sql("PRAGMA hnsw_compact_index('hn')")
+print("after compaction:", [[d[0] for d in r[0]] for r in rows()])
+print("index:", con.sql("SELECT count, capacity, approx_memory_usage FROM pragma_hnsw_index_info()").fetchall())
+```
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+before: [['sql-views', 'sql-views', 'sql-views'], ['sql-views', 'sql-views', 'sql-views']]
+index: [(1176, 2048, 16794304)] rows: 1176
+after DELETE: [['sql-access-and-injection', 'sql-access-and-injection', 'sql-star-schema'], ['sql-group-by-having', 'sql-inner-join', 'sql-deduplicate-latest-record']]
+index: [(1165, 2048, 16794304)] rows: 1165
+after compaction: [['sql-access-and-injection', 'sql-access-and-injection', 'sql-star-schema'], ['sql-group-by-having', 'sql-inner-join', 'sql-deduplicate-latest-record']]
+index: [(1165, 2048, 16794304)]
+```
+
+</details>
+
+*Why:* After the `DELETE` the questions about views return other lessons' chunks, as they should: a deleted row is never returned. The index reports 1,165 entries instead of 1,176 (the lesson had 11 chunks), with the same capacity and the same approximate memory figure, 16,794,304 bytes. The compaction changed nothing that this cell prints: not the results, not the count, not the memory. The documentation says a marked-deleted entry can make the index stale over time and hurt quality, and only 11 entries were deleted here, so this run does not show that; if you delete a large share of a table, measure the recall again, or rebuild the index. The documentation also says the index lives in memory only unless an experimental flag is set, and that a crash with uncommitted changes can lose data, so the table is rebuilt from the source files, which is why the ingestion is a script and not a one-off.
+
+<Aside type="tip" title="Remember">
+
+- A chunk needs more than text: the document, a title, a link with an anchor, the section, the status, the review date and a content hash.
+- Check every link against the live pages: a first guess at the anchor rule is nearly right and still wrong for some headings.
+- A filter written in the query before the ranking keeps the list full and the rows allowed; a filter applied after the top k leaves short lists and a lower recall.
+- Update by hash in both directions: embed what is new and delete what is gone, and test the reverse question, "is every row of the table still in the new text?".
+- A reranker only reorders the candidates it is given, so it cannot rescue an answer that is not among them, and its price in milliseconds grows with the number of candidates.
+- Every timing is of a machine at a moment: set the budget first, then measure on the machine that serves.
+
+**Common trap:** filtering after the search. A filter applied to the 10 nearest chunks of the whole table returned a recall of 0.327 and left 304 of 320 lists short, where the same filter written in the query gave 1.0 and no short list.
+
+</Aside>
+
+## Finish it
+
+<Exercise id="ml-engineer-rag-in-production-1">
+
+**What an edit costs.** Use `OLD`, `NEW` and the hashes of unit 3. For the lesson `excel-cell-references` alone, count its chunks in the old version, the chunks whose hash is only in the new version (to embed) and the chunks of the old version whose hash is not in the new one (to delete). Put the three whole numbers, in that order, in the list `answer_1`. Expected: `answer_1` is a list of three whole numbers.
+
+```python
+answer_1 = None  # replace None with [chunks in the old version, chunks to embed, chunks to delete]
+```
+
+<details>
+<summary>Hint</summary>
+
+Filter `OLD` and `NEW` to the chunks whose `doc` is `'excel-cell-references'`, make a set of hashes of each, and use set differences.
+
+</details>
+
+<details>
+<summary>Half-solution</summary>
+
+```python
+old = {c['hash'] for c in OLD if c['doc'] == 'excel-cell-references'}
+new = {c['hash'] for c in NEW if c['doc'] == 'excel-cell-references'}
+answer_1 = [..., len(new - old), ...]
+```
+
+</details>
+
+<Solution>
+
+```python
+old = {c['hash'] for c in OLD if c['doc'] == 'excel-cell-references'}
+new = {c['hash'] for c in NEW if c['doc'] == 'excel-cell-references'}
+answer_1 = [len(old), len(new - old), len(old - new)]
+```
+
+[10, 5, 4]: the lesson has 10 chunks in the old version, counted as distinct hashes; 5 hashes are only in the new version and are embedded and inserted, and 4 hashes of the old version are gone and are deleted. The other 6 keep their vectors untouched. An edit to part of a lesson costs part of a lesson, not all of it.
+
+</Solution>
+
+</Exercise>
+
+## On your own
+
+<Exercise id="ml-engineer-rag-in-production-2">
+
+**Filter first, and a floor for relevance.** A reader of the role `excel_only` may see only chunks of the Excel stage. Before you start, say in one sentence what you expect for the 16 golden questions about SQL: will the results be empty, or full of weak matches? Then write the cell yourself, in the empty cell of the notebook, with `search`, `Q_GOLD` and the table `con_ex2` (built for you from the old version with `fresh_db(OLD, V_OLD)`): for each of the 16 questions take the top 3 with the filter written in the query (`WHERE stage = 'excel'`), and the top 10 of the whole table with the Excel rows kept afterwards (first 3). Put the number of results of the first way and the number of results of the second way, over all 16 questions, in the list `answer_2`. Expected: `answer_2` is a list of two whole numbers.
+
+<details>
+<summary>Hint</summary>
+
+`search(con_ex2, q, 3, "WHERE stage = 'excel'")` is the first way. For the second, take `search(con_ex2, q, 10)`, keep the ids with `STAGES[i] == 'excel'` and cut to 3.
+
+</details>
+
+<details>
+<summary>Half-solution</summary>
+
+```python
+first = sum(len(search(con_ex2, q, 3, "WHERE stage = 'excel'")) for q in Q_GOLD)
+second = ...
+```
+
+</details>
+
+<Solution>
+
+```python
+answer_2 = [sum(len(search(con_ex2, q, 3, "WHERE stage = 'excel'")) for q in Q_GOLD), sum(len([i for i in search(con_ex2, q, 10) if STAGES[i] == 'excel'][:3]) for q in Q_GOLD)]
+```
+
+[48, 10]: with the filter in the query every question gets its 3 results, 48 in all, even though the question is about SQL and no Excel chunk answers it; filtering after the top 10 returns only 10 results in all, because the ten nearest chunks of a SQL question are SQL chunks. The first way never leaks and never runs short, so it needs a distance floor to say "nothing relevant"; the second looks safe and hides how little it found.
+
+</Solution>
+
+</Exercise>
+
+## Check yourself
+
+1. Without looking back: a citation link is built from a heading by lowercasing it and putting a hyphen for each space. What can make such a link point at nothing, and how do you find out before a reader does?
+
+   <details>
+   <summary>answer</summary>
+
+   The site may write some headings differently (punctuation, backticks, slashes), or a heading may have been edited since the chunk was made. Fetch each cited page and look for the anchor among its element ids, for every chunk, and run the check again whenever the site changes. In this lesson a first guess missed 1 of 583.
+
+   </details>
+
+<Exercise id="ml-engineer-rag-in-production-3">
+
+**Spot the flaw.** A colleague writes `update_wrong` for a new copy of the old table: it embeds and inserts the new chunks and reports "0 chunks missing, done", because every new hash is in the table. Run the update on `con_ex3` as written, count the stale results among the top 3 of the questions `Q_NEW` (`stale_count`), then change the function so that it also deletes what is gone, run it on a second copy `con_ex3b`, and put `[stale with the wrong update, stale with the fixed update]` in `answer_3`. Expected: `answer_3` is a list of two whole numbers.
+
+```python
+con_ex3 = fresh_db(OLD, V_OLD)                       # given
+con_ex3b = fresh_db(OLD, V_OLD)                      # given
+
+
+def update_wrong(con):
+    update_by_hash(con, FRESH, [], len(OLD))          # inserts the new chunks, deletes none
+
+
+update_wrong(con_ex3)
+answer_3 = None  # replace None with [stale with the wrong update, stale with the fixed update]
+# fix the update, apply it to con_ex3b, count again
+```
+
+<details>
+<summary>Hint</summary>
+
+What does `update_by_hash` do with its second argument? The colleague passed an empty list.
+
+</details>
+
+<details>
+<summary>Half-solution</summary>
+
+```python
+update_by_hash(con_ex3b, FRESH, GONE, len(OLD))
+answer_3 = [stale_count(con_ex3, Q_NEW), ...]
+```
+
+</details>
+
+<Solution>
+
+```python
+con_ex3 = fresh_db(OLD, V_OLD)
+con_ex3b = fresh_db(OLD, V_OLD)
+
+
+def update_wrong(con):
+    update_by_hash(con, FRESH, [], len(OLD))
+
+
+update_wrong(con_ex3)
+update_by_hash(con_ex3b, FRESH, GONE, len(OLD))
+answer_3 = [stale_count(con_ex3, Q_NEW), stale_count(con_ex3b, Q_NEW)]
+```
+
+[89, 0]: the wrong update adds the new chunks but leaves the old text in the index, so 89 of the 960 slots still point at text that no longer exists (fewer than the 111 before, because some new chunks now outrank old ones); the check "every new hash is in the table" cannot see that. The test that sees it is the reverse one: is every hash of the table in the new text? The fixed update passes `GONE`, the hashes only in the old version, to be deleted, and none is left.
+
+</Solution>
+
+</Exercise>
+
+**Can you do it?** *I can build chunks with a title, a link with an anchor, a section, a status and a content hash, check the links against the live pages, search a DuckDB table with a filter written in the query and measure it against an exact scan, update an index by hash in both directions, and say what a rerank buys and costs.*
+Test: Exercise ml-engineer-rag-in-production-2, done from the notebook without opening the hints.
+
+The pattern to remember: **keep where each chunk came from, put the filter in the query, update by hash in both directions, and measure what each extra step costs in milliseconds.** The price of the model itself, in tokens a second and in time to the first token, is what the draft lesson *Serving an open model efficiently* (MLE29) measures.
