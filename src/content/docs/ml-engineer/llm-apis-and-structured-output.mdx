@@ -6,12 +6,15 @@ description: Send a request to a language model, control temperature, require JS
 stage: ml-engineer
 order: 80
 level: advanced
-duration: 70
+duration: 100
 objectives:
   - Send a request and read the response and token counts
   - Require and validate structured JSON output
   - Version a prompt like code and test it on examples
   - Keep a cost and latency budget per request
+  - Measure the seconds to the first text of a streamed reply and the seconds in all
+  - Cut a request to a written token budget, and say why the budget is not the window
+  - Reuse the computed prefix of a prompt and measure the time it saves
 prerequisites:
   - ml-engineer-text-embeddings-and-transformers
   - ml-engineer-validating-model-data
@@ -38,6 +41,12 @@ sources:
     url: https://pydantic.dev/docs/validation/latest/errors/validation_errors/
   - title: 'Requests documentation: Quickstart, JSON response content (accessed 2026-11-25)'
     url: https://requests.readthedocs.io/en/latest/user/quickstart/
+  - title: 'Hugging Face documentation: Utilities for generation, TextIteratorStreamer (accessed 2026-12-05)'
+    url: https://huggingface.co/docs/transformers/main/en/internal/generation_utils
+  - title: 'Hugging Face documentation: KV cache, prefill a cache (prefix caching) (accessed 2026-12-05)'
+    url: https://huggingface.co/docs/transformers/main/en/kv_cache
+  - title: 'OpenAI documentation: Prompt caching (accessed 2026-12-05)'
+    url: https://developers.openai.com/api/docs/guides/prompt-caching
 status: published
 ---
 
@@ -52,7 +61,7 @@ The help box of the site should send each question to the lesson that answers it
 | Can I filter on the result of a window function in WHERE? | window-functions |
 | Which WHEN wins when two tests are both true? | case-expressions |
 
-By the end you can read the counts a reply carries, set the temperature, require and validate JSON, keep prompts as versioned code with a test, and say whether a prompt fits a budget.
+By the end you can read the counts a reply carries, set the temperature, require and validate JSON, keep prompts as versioned code with a test, say whether a prompt fits a budget, and read the clock of a streamed reply, cut a request to a token budget and reuse a shared prefix.
 
 <Aside type="note" title="You already know this">
 
@@ -90,7 +99,7 @@ A request to a model is messages and settings out, text and token counts back, a
 
 ## Learn by doing
 
-About 70 minutes, 4 new ideas: a request with its token counts, temperature, validated JSON, a prompt as code with a budget. No key is needed: the model runs in the notebook. The setup cells loaded `granite-4.0-1b`, a small open model made by IBM (Apache 2.0, downloaded without an account), defined `chat`, the one function that sends a request and returns the reply with its prompt tokens, completion tokens and seconds, and listed the 16 questions with their lessons. The cell of unit 3 asks the model 32 questions and five more for the retries, and the cell of unit 4 asks 16 more: about 8 minutes and about 1.5 minutes on two CPU threads (not timed on Colab). The optional box of unit 2 loads a second, smaller model and took 173 seconds on the same threads.
+About 100 minutes, 7 new ideas: a request with its token counts, temperature, validated JSON, a prompt as code with a budget, a streamed reply, a token budget, a reused prefix. No key is needed: the model runs in the notebook. The setup cells loaded `granite-4.0-1b`, a small open model made by IBM (Apache 2.0, downloaded without an account), defined `chat`, the one function that sends a request and returns the reply with its prompt tokens, completion tokens and seconds, and listed the 16 questions with their lessons. The cell of unit 3 asks the model 32 questions and five more for the retries, and the cell of unit 4 asks 16 more: about 8 minutes and about 1.5 minutes on two CPU threads (not timed on Colab). The two cells of unit 5 that run the model took about 45 seconds and about 2.5 minutes on the same threads. The optional box of unit 2 loads a second, smaller model and took 173 seconds on the same threads.
 
 <OpenInColab />
 
@@ -335,6 +344,166 @@ v3 {'missing': 11} 11
 
 A hosted API usually takes the same three things: the messages, the settings and a key (no provider was checked for this lesson). The last cell of the notebook shows where they go for any provider whose address, headers and field names you copy from its documentation; it does nothing until you fill them in, and no exercise needs it. Read the status of the response before its body: the Requests documentation says that a successful `r.json()` does not show that the response succeeded.
 
+### 5. The clock and the size of a request
+
+**Idea.** A request has a clock and a size. A reply is *streamed* when the text is handed over as the model writes it, and then the clock has two readings: the seconds until the first text appears, which is the wait a reader feels, and the speed after it, in tokens a second. The size is the prompt tokens, and a *token budget* is a limit you choose for them. The model reads up to 128K tokens (the card gives that for the 1B model, and the notebook reads 131,072 from its configuration), so the budget is about money, time and memory, not about fitting.
+
+The setup cell of this unit writes the help box of the site as a longer prompt: house rules of 368 words (`HELP_RULES`), six earlier turns (`HISTORY`), a source paragraph (`CONTEXT`) and the question of the moment (`ASK`).
+
+**Try it:** stream the same question twice, alone and with the house rules in front. `TextIteratorStreamer` queues the text while `generate` runs in a thread, so the loop can note when the first piece arrives.
+
+```python
+import threading
+
+from transformers import TextIteratorStreamer
+
+
+def stream(messages, max_new_tokens=60):
+    """One request, streamed: the seconds until the first text arrives, the seconds in all, the text and the prompt tokens."""
+    prompt = tok.apply_chat_template(messages, add_generation_prompt=True, return_tensors="pt", return_dict=True)["input_ids"].to(DEVICE)
+    streamer = TextIteratorStreamer(tok, skip_prompt=True, skip_special_tokens=True)
+
+    def write():
+        with torch.no_grad():
+            llm.generate(input_ids=prompt, attention_mask=torch.ones_like(prompt), max_new_tokens=max_new_tokens, do_sample=False, repetition_penalty=1.0, streamer=streamer)
+
+    job = threading.Thread(target=write)
+    start, first, pieces = time.perf_counter(), None, []
+    job.start()                                                               # generate runs in a thread and the streamer queues the text it writes
+    for piece in streamer:
+        if first is None:
+            first = time.perf_counter() - start
+        pieces.append(piece)
+    job.join()
+    return first, time.perf_counter() - start, "".join(pieces), prompt.shape[1]
+
+
+question = {"role": "user", "content": "Why does WHERE customer_id = NULL never return a row?"}
+for label, messages in [("short", [question]), ("long", [{"role": "system", "content": HELP_RULES}, question])]:
+    first, total, text, prompt_tokens = stream(messages)
+    written = len(tok(text, add_special_tokens=False)["input_ids"])
+    print(label, prompt_tokens, written, round(first, 2), round(total, 2), round(written / (total - first), 1))
+```
+
+**Predict:** How many seconds until the first text for each request, and how many for the whole reply? Which does the long request change: the wait for the first text, the speed after it, or both?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+short 42 60 1.02 23.47 2.7
+long 511 34 7.5 21.57 2.4
+```
+
+</details>
+
+*Why:* The columns are the request, its prompt tokens, the tokens written, the seconds until the first text, the seconds in all, and the tokens written a second after the first text. The long request has 469 more prompt tokens and waits 6.48 seconds longer for its first text (7.5 against 1.02), and then writes at about the same speed (2.4 against 2.7 tokens a second). The totals are close only because the long reply stopped at 34 tokens while the short one ran to the limit of 60: the first reading and the second move for different reasons. On these two requests each extra prompt token added about 0.014 seconds to the wait, and each token written took about 0.37 seconds: a long prompt makes a reader wait at the start, a long reply makes the wait longer at the end. One run each, on this machine.
+
+**Idea.** The window is not the budget. The cell below counts the four parts of the help box request with the tokenizer, adds the markers of the chat template, and cuts the history to a budget of 700 prompt tokens: it drops the oldest turn until the request fits, and keeps the rules, the source and the question, which carry the task.
+
+**Try it:** measure each part, then the whole request, then cut.
+
+```python
+TOKEN_BUDGET = 700                                                        # prompt tokens: a limit we choose, about money and memory, not the window
+parts = {"rules": HELP_RULES, "history": " ".join(q + " " + a for q, a in HISTORY), "source": CONTEXT, "question": ASK}
+
+
+def build(turns):
+    """The messages of one request: the rules, the kept turns of the history, then the source and the question."""
+    messages = [{"role": "system", "content": HELP_RULES}]
+    for q, a in turns:
+        messages += [{"role": "user", "content": q}, {"role": "assistant", "content": a}]
+    return messages + [{"role": "user", "content": CONTEXT + "\n\nQuestion: " + ASK}]
+
+
+def tokens_of(turns):
+    return len(tok.apply_chat_template(build(turns), add_generation_prompt=True, return_dict=True)["input_ids"])
+
+
+sizes = {name: len(tok(text)["input_ids"]) for name, text in parts.items()}
+print(sizes, tokens_of(HISTORY), tokens_of(HISTORY) - sum(sizes.values()))
+kept = list(HISTORY)
+while tokens_of(kept) > TOKEN_BUDGET:                                     # drop the oldest turn until the request fits; rules, source and question stay
+    kept.pop(0)
+print(len(kept), tokens_of(kept), kept[0][0])
+window = llm.config.max_position_embeddings
+print(window, round(tokens_of(HISTORY) / window * 100, 2), round(tokens_of(HISTORY) / 1_000_000 * PRICE_IN * 1000, 3), round(tokens_of(kept) / 1_000_000 * PRICE_IN * 1000, 3))
+```
+
+**Predict:** How many tokens does each of the four parts take, how many does the whole request take, and how many turns of the history must go to fit 700?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+{'rules': 486, 'history': 145, 'source': 75, 'question': 11} 793 76
+3 700 What does COALESCE do?
+131072 0.61 0.793 0.7
+```
+
+</details>
+
+*Why:* The first line has the four sizes, the tokens of the whole request, and the 76 tokens that belong to none of the four: the markers the chat template wraps around each of the 14 messages, and the words that join the source to the question. At 793 the request is 93 tokens over the budget, so the cell drops the three oldest of the six turns, and the request is exactly 700 tokens with "What does COALESCE do?" as the oldest turn kept. The last line is the window (131,072), the share of it that the full request uses (0.61 percent), and the prompt cost of 1,000 requests at the assumed $1.00 per million tokens: $0.793 whole, $0.70 cut. Nothing here was close to the window. The cut saves $0.093 per 1,000 requests, and the model no longer sees the three turns that went. Cutting is a choice: this one keeps the newest turns, another might summarize the oldest.
+
+**Idea.** All 8 questions of the help box start with the same 491 tokens, the house rules, and the model reads them again for every request. As it reads tokens the model keeps a *cache* of the keys and values it computes for them, and the Hugging Face documentation says that a cache can be filled with a prefix once and reused to generate different sequences: it copies the stored cache for each new sequence, so that one request does not add its tokens to the stored prefix. `generate` then computes only the tokens that come after the prefix.
+
+**Try it:** answer the 8 questions in `ASKED8` from scratch and from the stored prefix, and print the seconds, whether the replies are the same, and the size of the stored prefix.
+
+```python
+import copy
+
+rules = [{"role": "system", "content": HELP_RULES}]
+prefix = tok.apply_chat_template(rules, return_tensors="pt", return_dict=True)["input_ids"].to(DEVICE)       # the tokens every request starts with
+
+
+def reply(question, cache=None):
+    """One reply of at most 16 tokens; with a cache, only the tokens after the prefix are computed."""
+    ids = tok.apply_chat_template(rules + [{"role": "user", "content": question}], add_generation_prompt=True, return_tensors="pt", return_dict=True)["input_ids"].to(DEVICE)
+    assert ids[0, :prefix.shape[1]].tolist() == prefix[0].tolist()            # the prefix really is the start of the request
+    start = time.perf_counter()
+    with torch.no_grad():
+        out = llm.generate(input_ids=ids, attention_mask=torch.ones_like(ids), max_new_tokens=16, do_sample=False, repetition_penalty=1.0, cache=cache)
+    return tok.decode(out[0][ids.shape[1]:], skip_special_tokens=True), time.perf_counter() - start
+
+
+start = time.perf_counter()
+with torch.no_grad():
+    stored = llm(input_ids=prefix, use_cache=True).cache                  # the keys and values of the prefix, computed once
+prefill = time.perf_counter() - start
+size = sum(layer.keys.numel() * layer.keys.element_size() + layer.values.numel() * layer.values.element_size() for layer in stored.layers)
+plain = [reply(q) for q in ASKED8]
+reused = [reply(q, copy.deepcopy(stored)) for q in ASKED8]                   # a copy for each request: generate adds the new tokens to the cache it is given
+print(prefix.shape[1], round(prefill, 1), round(sum(s for _, s in plain), 1), round(sum(s for _, s in reused), 1), sum(a[0] == b[0] for a, b in zip(plain, reused)))
+print(round(size / 1e6, 1), round(size / prefix.shape[1]), round(llm.config.max_position_embeddings * size / prefix.shape[1] / 1e9, 1))
+ids = tok.apply_chat_template(rules + [{"role": "user", "content": ASKED8[0]}], add_generation_prompt=True, return_tensors="pt", return_dict=True)["input_ids"].to(DEVICE)
+with torch.no_grad():
+    whole = llm(input_ids=ids).logits[0, -1]                                  # the scores of the next token, from the whole request
+    rest = llm(input_ids=ids[:, prefix.shape[1]:], cache=copy.deepcopy(stored)).logits[0, -1]       # and from the new tokens plus the stored prefix
+print("max score difference", float((whole - rest).abs().max()), int(whole.argmax()) == int(rest.argmax()))
+```
+
+**Predict:** How many seconds do the 8 replies take each way, will the replies be the same, how much memory does the stored prefix take, and will the scores of the next token be exactly the same?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+491 8.9 103.4 43.5 8
+80.4 163840 21.5
+max score difference 5.91278076171875e-05 True
+```
+
+</details>
+
+*Why:* The first line has the tokens of the prefix, the seconds to compute its cache once, the seconds for the 8 replies from scratch, the seconds with the stored prefix, and the number of replies that are the same both ways. The 8 replies take 103.4 seconds from scratch and 43.5 seconds with the stored prefix, which is 59.9 seconds less: about 7.5 seconds for each reply, close to the 8.9 seconds it took to compute the prefix once. All 8 replies are the same. The second line is the stored prefix in megabytes (80.4), in bytes for each token (163,840) and in gigabytes for a whole window of 131,072 tokens (21.5). The 163,840 is 40 layers (card), times 4 key-value heads (card), times 128 numbers for each head (card), times 2 for a key and a value, times 4 bytes for a 32-bit number. The last line compares the scores of the next token for the first question, from the whole request and from the new tokens plus the stored prefix: they differ by at most 0.00006, and the best token is the same. They are not identical, because the numbers are added up in a different order. So the 8 replies matched here, and a longer reply could still drift apart at a near tie. The saving costs memory for as long as the prefix is kept, and a full window would need more than the 6.5 GB of the model's own numbers. Seconds depend on the machine; the saving here is one request's worth of the prefix.
+
+<details>
+<summary>Optional: a hosted API and cached tokens</summary>
+
+A hosted API reuses a shared prefix in the same spirit. The OpenAI guide to prompt caching says that the cache holds the key-value tensors of a reusable prefix, that a later request with the same prefix can reuse them, and that cached input is charged at a reduced rate that varies by model, with the rates on its pricing page. This lesson never calls a hosted API (D60: no key), so no number about such a saving appears here. With your own key, copy the cached-input price of your provider, send the 8 questions with the same house rules in front, and multiply the prefix tokens by the two prices.
+
+</details>
+
 <Aside type="tip" title="Remember">
 
 - A request is messages and settings; the reply carries the prompt tokens and the completion tokens, and the model reads more than you typed.
@@ -342,6 +511,8 @@ A hosted API usually takes the same three things: the messages, the settings and
 - Validate every reply against a schema, and count a reply as passing only when it does; a valid reply is not yet a right one.
 - Keep prompts as named versions, run the same test on each change, and read passes, right answers and cost together.
 - A budget is set from the product (volume and allowance) before the measurement; seconds depend on the machine.
+- A streamed reply has two clocks: the wait for the first text grew with the prompt tokens, and the speed after it hardly moved.
+- A token budget is a limit you choose for money, time and memory; the window only says what fits. A prefix that every request shares can be computed once and copied, which trades memory for time.
 
 **Common trap:** a model that was asked for JSON returns JSON. The first version passed none of its 16 replies: 12 named a lesson that is not on the list, and 4 were cut off before the JSON closed.
 
@@ -501,7 +672,7 @@ The answer is 2647. The 16 first requests used 1,949 tokens. The five retries of
 
 </Exercise>
 
-**Can you do it?** *I can send a request to a model and read its token counts, require JSON and validate it against a schema, keep a prompt as a named version with a test, and say whether it fits a cost budget.*
+**Can you do it?** *I can send a request to a model and read its token counts, require JSON and validate it against a schema, keep a prompt as a named version with a test, say whether it fits a cost budget, read the two clocks of a streamed reply, cut a request to a token budget, and reuse a shared prefix.*
 Test: Exercise ml-engineer-llm-apis-and-structured-output-2, done from the notebook without opening the hints.
 
-The pattern to remember: **messages and settings out, text and counts back; ask for JSON, check it against a schema, and test every prompt change against a budget.** The next lesson, *A retrieval pipeline: chunk, embed, search, answer with citations* (MLE9), gives the model text to answer from.
+The pattern to remember: **messages and settings out, text and counts back; ask for JSON, check it against a schema, test every prompt change against a budget, and budget the size and the clock of every request.** The next lesson, *A retrieval pipeline: chunk, embed, search, answer with citations* (MLE9), gives the model text to answer from.
