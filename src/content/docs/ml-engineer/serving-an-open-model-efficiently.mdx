@@ -2,16 +2,16 @@
 id: ml-engineer-serving-an-open-model-efficiently
 title: 'Serving an open model efficiently: fewer bits, batches, the cache and a server'
 short_title: Serving an open model
-description: 'Weigh a small open model at 32, 16, 8 and 4 bits, time batches and the cache, and measure a streaming server against a bar fixed in advance.'
+description: 'Weigh a small open model at 32, 16, 8 and 4 bits, time batches and the cache, and measure a streaming server against a stated bar.'
 stage: ml-engineer
 order: 290
 level: advanced
-duration: 95
+duration: 105
 objectives:
   - Load one small model at 32, 16 and about 4 bits and compare memory, speed and correct answers out of 16, with a sign test on the questions that changed
   - Time batches of 1, 4 and 16 requests and say what each setting gives in tokens a second and costs in waiting
   - Work out the memory of the key-value cache from the model's configuration, and show what turning it off costs
-  - Measure the time to the first token and the p50 and p95 of a streaming server, and decide against a bar written before the measurement
+  - Measure the time to the first token and the p50 and p95 of a streaming server, and decide against a stated bar
 prerequisites:
   - ml-engineer-gpus-on-free-tiers
   - ml-engineer-llm-apis-and-structured-output
@@ -25,16 +25,12 @@ sources:
     url: https://arxiv.org/abs/2305.14314
   - title: 'IBM Granite: granite-4.0-350m-GGUF model card, license and file list (accessed 2026-12-05)'
     url: https://huggingface.co/ibm-granite/granite-4.0-350m-GGUF
-  - title: 'llama-cpp-python documentation: OpenAI Compatible Web Server (accessed 2026-12-05)'
-    url: https://llama-cpp-python.readthedocs.io/en/latest/server/
-  - title: 'Hugging Face Transformers documentation: KV cache explained (accessed 2026-12-05)'
-    url: https://huggingface.co/docs/transformers/kv_cache
-  - title: 'vLLM documentation: GPU installation requirements (accessed 2026-12-05)'
-    url: https://docs.vllm.ai/en/latest/getting_started/installation/gpu/
+  - title: 'Hugging Face Transformers documentation: Caching, how a key-value cache works (accessed 2026-12-05)'
+    url: https://huggingface.co/docs/transformers/cache_explanation
 status: draft
 ---
 
-TODO(owner): Draft written by the team (D24); the owner edits and approves. Environment: a Colab notebook on a free CPU runtime (D60). Downloads: the model as `transformers` files (about 0.7 GB) and three GGUF files (708, 378 and 237 MB). What ran: the whole notebook from the top with the solutions injected, on a shared 4-core Linux machine with two CPU threads (Python 3.13.18, torch 2.15.0+cpu, transformers 5.24.1, accelerate 1.16.0, bitsandbytes 0.50.2, llama-cpp-python 0.3.38), in 606 seconds. Other jobs were running on that machine (load average about 2 to 2.5), so every second and every tokens-a-second figure is of that machine at that moment; earlier runs on a busier machine gave different times, and one of them hid a bug that is fixed. The counts of right answers and of identical replies come from this one run, with greedy decoding; a second full run was not made. The three exercise cells were run again separately after a fix to the exercise 3 cell (3 of 3 correct). What did not run: Colab, any GPU and so any T4 figure, NF4 on a GPU, vLLM (only a box that says what its install page requires), the 1B Granite model (only its cache arithmetic in exercise 1), and a streamed run with four clients at once: with the server of llama-cpp-python 0.3.38 the four streaming clients got no tokens back in our tries and we did not find the cause, so the four-client run in the lesson is not streamed. Left out on purpose: AWQ and GPTQ (more makers to check), Ollama (maker not checked), speculative decoding, writing kernels. NF4 had a higher peak memory than bf16 in the same CPU process (1,382 against 1,167 MB); the lesson reports it and does not explain it. The bar of unit 3 is the lesson's own assumption for a help desk, written before the measurements.
+TODO(owner): Draft written by the team (D24); the owner edits and approves. Environment: a Colab notebook on a free CPU runtime (D60). Downloads: the model as `transformers` files (about 0.7 GB) and three GGUF files (708, 378 and 237 MB). What ran: the whole notebook from the top with the solutions injected (before the NF4 check cell of unit 1 was added), on a shared 4-core Linux machine with two CPU threads (Python 3.13.18, torch 2.15.0+cpu, transformers 5.24.1, accelerate 1.16.0, bitsandbytes 0.50.2, llama-cpp-python 0.3.38), in 606 seconds; the NF4 check cell was then run on its own, with the cells it needs (168 seconds, which includes four fresh-process settings it depends on). Other jobs were running on that machine (load average about 2 to 2.5), so every second and every tokens-a-second figure is of that machine at that moment; earlier runs on a busier machine gave different times, and one of them hid a bug that is fixed. The counts of right answers and of identical replies come from this one run, with greedy decoding; a second full run was not made. The three exercise cells were run again separately after a fix to the exercise 3 cell (3 of 3 correct). The same 32-bit model gave 10.5, 11.9 and 14.8 tokens a second in three cells (different prompts, shared machine): the size of noise to expect. What did not run: Colab, any GPU and so any T4 figure, NF4 on a GPU, vLLM, the 1B Granite model (only its cache arithmetic in exercise 1), and a streamed run with four clients at once: with the server of llama-cpp-python 0.3.38 the four streaming clients got no tokens back in our tries, the cause is open (owner: look into it), so the four-client run in the lesson is not streamed. Left out on purpose: AWQ and GPTQ (more makers to check), Ollama (maker not checked), speculative decoding, writing kernels. Open question for the owner: NF4 has a higher peak memory than bf16 in the same CPU process (1,382 MB in the table, 1,369 MB in the check cell, against 1,167). The input embedding stays in 16 bits (checked), and running NF4 with bf16 arithmetic did not lower the peak (1,363 MB), so the cause is not found. The bar of unit 3 is the lesson's own assumption for a help desk, defined at the start of the unit; its 14 of 16 line equals the score of the 32-bit run. Sources: the Transformers KV cache page was replaced by the cache explanation page, and the llama-cpp-python and vLLM documentation pages were dropped, because of the D62 check of every cited page; the vLLM and llama-cpp-python claims were cut with them.
 
 ## The question
 
@@ -89,7 +85,7 @@ Serving cheaply is a set of trades that each have a number: bits against memory 
 
 ## Learn by doing
 
-About 95 minutes, 3 new ideas: fewer bits and what they cost in answers, batches and the key-value cache, and a server you measure against a bar. The notebook is `ml-engineer-serving-an-open-model-efficiently.ipynb`. It runs on a CPU runtime and, on two threads of the shared machine we used, took about ten minutes (606 seconds), most of it in units 1 and 2; run it when nothing else is using the machine, because the timings are what you came for. Every number below is from one run of it.
+About 105 minutes, 3 new ideas: fewer bits and what they cost in answers, batches and the key-value cache, and a server you measure against a bar. The notebook is `ml-engineer-serving-an-open-model-efficiently.ipynb`. It runs on a CPU runtime and, on two threads of a shared machine, took about ten minutes (606 seconds), most of it in units 1 and 2; run it when nothing else is using the machine, because the timings are what you came for. Speeds are noisy: the same 32-bit model gave 10.5, 11.9 and 14.8 tokens a second in three cells below, with different prompts on a machine other jobs shared. Every number below is from a run of it.
 
 <OpenInColab />
 
@@ -135,7 +131,8 @@ else:
     if label != "hf-baseline":
         tok = AutoTokenizer.from_pretrained(MODEL_ID, revision=MODEL_REV)
         kwargs = {"float32": {"dtype": torch.float32}, "bfloat16": {"dtype": torch.bfloat16},
-                  "nf4": {"quantization_config": BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=torch.float32)}}[label]
+                  "nf4": {"quantization_config": BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=torch.float32)},
+                  "nf4_bf16": {"quantization_config": BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=torch.bfloat16)}}[label]
         model = AutoModelForCausalLM.from_pretrained(MODEL_ID, revision=MODEL_REV, **kwargs).eval()
         extra["numbers"] = sum(p.numel() for p in model.parameters())
         extra["footprint_mb"] = model.get_memory_footprint() / 1e6
@@ -198,7 +195,7 @@ empty process peaks (MB): 273 273
 
 </details>
 
-*Why:* The model has 352,379,904 numbers, so 32 bits each is 1,410 MB, and the table shows that arithmetic: 705 MB at 16 bits and 237 MB for the 4-bit GGUF file. The `bits each` column divides the memory by the numbers: the 4-bit GGUF file averages 5.38 bits, because that format mixes block types, and NF4 averages 7.50, so something in that model is not stored in 4 bits (the bitsandbytes page names the Linear layers as what it quantizes; we did not look at the rest). The **peak** memory of the process is more than the weights: 2,429 MB against 1,410 for 32 bits. It is measured in a fresh process, and the `extra MB` column subtracts an empty process that made the same imports (273 MB). On this CPU NF4 saved weights (330 MB against 705 for 16 bits) but its peak, 1,382 MB, was higher than the 16-bit peak of 1,167 MB, and we did not find out why. The answers: 14 right at 32 bits, 13 at 16 bits and with NF4, 13 for the 16-bit GGUF, and 12 for both 8-bit and 4-bit GGUF. Rightness falls by one or two while the same-text count falls much faster, to 3 of 16 for NF4 and 2 of 16 for the 4-bit file: fewer bits changes the words long before it changes whether the answer is right. The two engines differ even at 16 bits (15 of 16 replies identical). On speed, compare inside one engine, not across: under `llama.cpp` the median answer took 2.00 s at 16 bits, 1.19 s at 8 bits and 0.85 s at about 4 bits (12.0, 18.7 and 29.0 tokens a second); `transformers` gave 10.5 tokens a second at 32 bits and 15.1 at 16 bits.
+*Why:* The model has 352,379,904 numbers, so 32 bits each is 1,410 MB, and the table shows that arithmetic: 705 MB at 16 bits and 237 MB for the 4-bit GGUF file. The `bits each` column divides the memory by the numbers: the 4-bit GGUF file averages 5.38 bits, because that format mixes block types, and NF4 averages 7.50: the input embedding (100,352 x 1,024 = 102,760,448 numbers, tied to the output layer) is not a `Linear` layer and stays in 16 bits, 205.5 MB, while the other 249.6 million numbers take 4 bits each, 124.8 MB, and 205.5 + 124.8 is the 330 MB (the cell after the sign test checks this). The **peak** memory of the process is more than the weights: 2,429 MB against 1,410 for 32 bits. It is measured in a fresh process, and the `extra MB` column subtracts an empty process that made the same imports (273 MB). On this CPU NF4 saved weights (330 MB against 705 for 16 bits) but its peak, 1,382 MB, was higher than the 16-bit peak of 1,167 MB (the cell after the sign test looks at that). The answers: 14 right at 32 bits, 13 at 16 bits and with NF4, 13 for the 16-bit GGUF, and 12 for both 8-bit and 4-bit GGUF. Rightness falls by one or two while the same-text count falls much faster, to 3 of 16 for NF4 and 2 of 16 for the 4-bit file: fewer bits changes the words long before it changes whether the answer is right. The 16-bit GGUF matches the 32-bit reply on 15 of 16 questions. On speed, compare inside one engine, not across: under `llama.cpp` the median answer took 2.00 s at 16 bits, 1.19 s at 8 bits and 0.85 s at about 4 bits (12.0, 18.7 and 29.0 tokens a second); `transformers` gave 10.5 tokens a second at 32 bits and 15.1 at 16 bits.
 
 Two replies can be right and differ, or be the same words and wrong. Counting rights alone hides who changed. **Try it:** for each setting, count the questions that **only** the 32-bit run answered rightly (`lost`) and those that **only** this setting did (`gained`). If the settings were equal, `lost` and `gained` would be as likely as heads and tails, so the exact sign test gives the chance of a split at least this uneven.
 
@@ -239,9 +236,54 @@ gguf-Q4_K_M  : [1, 0, 1, 1, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 0, 1]
 
 *Why:* No setting gained a question, and the largest loss is 2, which a fair coin gives half the time (p = 0.5); one lost question gives p = 1.0. With 16 questions even a loss of 2 of 14 cannot be told from chance. That is not the same as showing there is no loss: sixteen questions are too few to see a small one, which is why the test belongs next to the counts. The two lists at the bottom are the marks of the 32-bit run and of the 4-bit GGUF file, one per question; exercise 3 uses them.
 
+NF4 shows 7.5 bits a number, not 4, and its peak memory is above that of the 16-bit run. **Try it:** two checks. First, which tensors stay in 16 bits: the cell loads the NF4 model here and sums the bytes by tensor type, looking at the input embedding (the table that turns a token into a vector). Second, the NF4 run above used 32-bit numbers for its arithmetic (`bnb_4bit_compute_dtype=torch.float32`), and the Transformers page on bitsandbytes says that setting the compute type to bf16 speeds up the computation, so the cell runs NF4 again with bf16 in a fresh process and puts it beside the 16-bit run and the first NF4 run.
+
+```python
+import gc
+
+nf4_model = AutoModelForCausalLM.from_pretrained(MODEL_ID, revision=MODEL_REV, quantization_config=BitsAndBytesConfig(
+    load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=torch.float32))
+embedding = nf4_model.get_input_embeddings().weight
+by_type = {}
+for tensor in list(nf4_model.parameters()) + list(nf4_model.buffers()):
+    by_type[str(tensor.dtype)] = by_type.get(str(tensor.dtype), 0) + tensor.numel() * tensor.element_size()
+print("input embedding:", tuple(embedding.shape), embedding.dtype, f"{embedding.numel():,} numbers, {embedding.numel() * embedding.element_size() / 1e6:.1f} MB")
+print("tied to the output layer:", nf4_model.get_output_embeddings().weight.data_ptr() == embedding.data_ptr())
+print("bytes by tensor type (MB):", {name: round(size / 1e6, 1) for name, size in by_type.items()}, "| footprint:", round(nf4_model.get_memory_footprint() / 1e6), "MB")
+del nf4_model, embedding
+gc.collect()
+
+RUNS["nf4_bf16"] = run_setting("nf4_bf16")
+print(f"{'setting':9} {'weights MB':>10} {'peak MB':>8} {'extra MB':>8} {'right':>5} {'same text':>9} {'s/answer':>8} {'tokens/s':>8}")
+for label in ("bfloat16", "nf4", "nf4_bf16"):
+    run = RUNS[label]
+    right = sum(is_right(text, patterns) for text, (_, _, patterns) in zip(run["texts"], GOLD16))
+    print(f"{label:9} {run['footprint_mb']:10.0f} {run['peak_mb']:8.0f} {run['peak_mb'] - RUNS['hf-baseline']['peak_mb']:8.0f} {right:5d} "
+          f"{sum(a == b for a, b in zip(run['texts'], reference)):9d} {statistics.median(run['secs']):8.2f} {sum(run['tokens']) / sum(run['secs']):8.1f}")
+```
+
+**Predict:** Will NF4 with bf16 arithmetic have a lower peak memory than NF4 with 32-bit arithmetic, and will it be faster? Which tensors stay in 16 bits?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+input embedding: (100352, 1024) torch.bfloat16 102,760,448 numbers, 205.5 MB
+tied to the output layer: True
+bytes by tensor type (MB): {'torch.bfloat16': 205.6, 'torch.uint8': 124.8, 'torch.float32': 0.0} | footprint: 330 MB
+setting   weights MB  peak MB extra MB right same text s/answer tokens/s
+bfloat16         705     1166      893    13        14     1.47     15.5
+nf4              330     1369     1096    13         3     1.63     14.1
+nf4_bf16         330     1363     1090    13         3     1.85     12.5
+```
+
+</details>
+
+*Why:* The input embedding is stored in bf16 (205.5 MB) and is tied to the output layer, and the rest of the tensors are packed 4-bit numbers (124.8 MB as `uint8`): the footprint of 330 MB is those two added. With bf16 arithmetic the peak is 1,363 MB against 1,369 MB with 32-bit arithmetic in this cell (the same setting showed 1,382 MB in the table, so a few MB is run-to-run variation), and both are above the 1,166 MB of the 16-bit model; the speed did not improve either (12.5 against 14.1 tokens a second, 15.5 for the 16-bit model). So the compute type does not explain the higher peak, and the cause is not known: the peak counts everything the process held at its highest point, loading included, and the run does not separate that from the 4-bit state. What the cell shows is that on this CPU NF4 saves weight memory and not peak memory.
+
 ### 2. Batches and the cache
 
-**Idea.** Answering one request at a time leaves the CPU waiting on memory; answering several together shares one read of the weights, so more tokens come out each second, but each request waits for the whole batch. While it writes, the model keeps the keys and values of every earlier token in a **cache**, so it does not compute them again: per token that is `2 x layers x kv_heads x head_dim x bytes`. Without the cache every new token recomputes the whole prefix. The Transformers documentation puts it the same way: a cache stores these calculations so they can be reused without recomputing them.
+**Idea.** Answering one request at a time leaves the CPU waiting on memory; answering several together shares one read of the weights, so more tokens come out each second, but each request waits for the whole batch. While it writes, the model keeps the keys and values of every earlier token in a **cache**, so it does not compute them again: per token that is `2 x layers x kv_heads x head_dim x bytes`. Without the cache every new token recomputes the whole prefix. The Transformers documentation puts it the same way: the stored key-value pairs of earlier tokens are reused for later ones, avoiding the need to recompute them.
 
 **Try it:** load the model once in this process, send the 16 prompts in batches of 1, 4 and 16 (each answer exactly 40 new tokens, so the work is the same), and report the seconds for all 16 requests, the tokens per second, and the seconds one batch takes: what its first request waits for.
 
@@ -325,11 +367,17 @@ same tokens with and without the cache: True
 
 </details>
 
-*Why:* The model has 28 layers, 4 key-value heads and heads of 64 values, so a token keeps 2 x 28 x 4 x 64 x 4 = 57,344 bytes, and the prompt of 164 tokens keeps 9,404,416 bytes, about 9.0 MiB: the formula and the measurement agree to the byte. With the cache 100 new tokens took 6.7 s (14.8 tokens a second) and without it 50.8 s (2.0), about 7.6 times as long, and the tokens were identical: the cache changes the time and not the words. The cache grows with every token and with every request in a batch, and it is the memory beyond the weights that limits how many requests fit: exercise 2 puts numbers on that.
+*Why:* The model has 28 layers, 4 key-value heads and heads of 64 values, so a token keeps 2 x 28 x 4 x 64 x 4 = 57,344 bytes, and the prompt of 164 tokens keeps 9,404,416 bytes, about 9.0 MiB: the formula and the measurement agree to the byte. With the cache 100 new tokens took 6.7 s (14.8 tokens a second) and without it 50.8 s (2.0), about 7.6 times as long, and the tokens were identical: the cache changes the time and not the words. The same 32-bit model gave 10.5 tokens a second in the table, 11.9 in the batch of one and 14.8 here: the prompts differ and the machine was shared, which is the size of noise to expect when two speeds are compared. The cache grows with every token and with every request in a batch, and it is the memory beyond the weights that limits how many requests fit: exercise 2 puts numbers on that.
 
 ### 3. Behind a server
 
-**Idea.** A server holds the model loaded and answers requests over HTTP. The server of `llama-cpp-python` speaks the same request format as the OpenAI chat <Term id="glossary-api">API</Term> (its documentation calls it an OpenAI compatible web server), so a program written for one works with the other. With `stream: true` it sends the reply as it is written, in lines that start with `data:` and a space, so the user sees the first word early. You then measure what users feel: the **time to the first token** and the **total time**, and for many requests the **p50** (half are faster) and the **p95** (95 of 100 are faster), not the mean.
+**Idea.** A server holds the model loaded and answers requests over HTTP. The server of `llama-cpp-python` (the Python wrapper of `llama.cpp`) speaks the same request format as the OpenAI chat <Term id="glossary-api">API</Term> (IBM's model card for the GGUF files describes the server of `llama.cpp` itself as "a local OpenAI-compatible server"), so a program written for one works with the other. With `stream: true` it sends the reply as it is written, in lines that start with `data:` and a space, so the user sees the first word early. You then measure what users feel: the **time to the first token** and the **total time**, and for many requests the **p50** (half are faster) and the **p95** (95 of 100 are faster), not the mean.
+
+**The bar.** A service is good enough when it meets a bar stated in numbers. This is the bar for the help desk of this lesson. It is an assumption, and the people the service is for should set the real one: the first word within 1 second for 95 of 100 requests (a streamed run), the whole answer within 5 seconds for 95 of 100, and at least 14 of the 16 golden questions right (87.5 percent, at most 2 wrong: a help desk that sends a reader to a wrong paragraph more than one time in eight is not one a person would leave unwatched). The 32-bit run scores exactly 14, so the line sits at the best score of this model and a higher one would fail every setting.
+
+```python
+BAR = {"first_p95_s": 1.0, "total_p95_s": 5.0, "right_min": 14}
+```
 
 **Try it:** start the server on the 8-bit file in a separate process, wait until it answers, and stream the 16 questions twice over, one request at a time (32 requests), recording both times and the pieces.
 
@@ -449,14 +497,11 @@ four clients: total_s p50 6.96  p95 8.86  mean 6.95
 
 </details>
 
-*Why:* The 32 requests did not finish sooner: 52.1 s with one client and 58.0 s with four. Each request waited about four times as long (p50 1.61 s to 6.96 s, p95 2.97 s to 8.86 s), because the four requests share the same two threads and queue behind each other. More clients on a machine that is already busy buy waiting and no speed. We also tried four clients with streaming. The server returned no tokens to them in our tries (llama-cpp-python 0.3.38), and we did not find the cause, so the four-client run is not streamed and says nothing about the time to the first token under load.
+*Why:* The 32 requests did not finish sooner: 52.1 s with one client and 58.0 s with four. Each request waited about four times as long (p50 1.61 s to 6.96 s, p95 2.97 s to 8.86 s), because the four requests share the same two threads and queue behind each other. More clients on a machine that is already busy buy waiting and no speed. A streamed run with four clients at once returned no tokens from this server (llama-cpp-python 0.3.38), so the four-client run is not streamed and says nothing about the time to the first token under load.
 
-The bar below was written **before** the measurements above, as the lesson's assumption for a help desk (the people it serves decide the real one): the first word within 1 second for 95 of 100 requests (a streamed run), the whole answer within 5 seconds for 95 of 100, and at least 14 of the 16 golden questions right. Compare each run with it; the four-client run is not streamed, so only its total time is compared.
+Compare each run with the bar defined at the start of this unit; the four-client run is not streamed, so only its total time is compared.
 
 ```python
-BAR = {"first_p95_s": 1.0, "total_p95_s": 5.0, "right_min": 14}
-
-
 def verdict(results, right):
     first = percentile([r["first_s"] for r in results], 95) if "first_s" in results[0] else None
     total = percentile([r["total_s"] for r in results], 95)
@@ -478,11 +523,11 @@ four clients, plain  : {'first_p95': None, 'total_p95': 8.86, 'right': 12, 'pass
 
 </details>
 
-*Why:* The bar says no, for two reasons that sit in different units. The first token's p95, 1.09 s, is just over the 1 s line, and the 8-bit file answered 12 of 16 rightly where the line is 14. The total time of 2.78 s is inside its line, and with four clients the total p95 of 8.86 s is outside it. Of the six settings only the 32-bit run reached 14, and the server in this lesson ran the 8-bit file, so we cannot say that a server on the 32-bit weights would meet the speed lines: that run was not made. A bar written first does not make the decision easier, it makes it honest: the next move is to change something (a bigger model, which is not run here, better retrieval, or the line itself with a reason) and measure again.
+*Why:* The bar says no, for two reasons that sit in different units. The first token's p95, 1.09 s, is just over the 1 s line, and the 8-bit file answered 12 of 16 rightly where the line is 14. The total time of 2.78 s is inside its line, and with four clients the total p95 of 8.86 s is outside it. Of the six settings only the 32-bit run reached 14, and the server in this lesson ran the 8-bit file, so nothing here says whether a server on the 32-bit weights would meet the speed lines: that run was not made. The accuracy failure (12 against 14) is inside the noise that the sign test of unit 1 showed (2 questions lost and none gained, p = 0.5), so this verdict does not show that the 8-bit file is worse than the 32-bit one; it shows that 16 questions cannot clear a line set at 14. A stated bar does not make the decision easier, it makes it explicit: the next move is to change something (a bigger model, which is not run here, better retrieval, or the line itself with a reason) and measure again.
 
 <Aside type="note" title="On a GPU: not run here">
 
-Everything above ran on a CPU. For a GPU, vLLM is a server built for them; its install page lists Linux, Python 3.11 to 3.14 and, for NVIDIA, a GPU with compute capability 7.5 or higher, and names the T4 among them. The bitsandbytes page lists NF4 for NVIDIA Pascal or newer GPUs. This lesson did not install vLLM, did not run NF4 or anything else on a GPU, and gives no figure for one: measure it yourself, with the same three questions of memory, answers and waiting.
+Everything above ran on a CPU. The bitsandbytes page lists NF4 for NVIDIA Pascal or newer GPUs and lists a CPU backend (Linux x86-64 and aarch64, Windows x86-64). This lesson did not run NF4 or anything else on a GPU and gives no figure for one: measure it yourself, with the same three questions of memory, answers and waiting.
 
 </Aside>
 
@@ -493,7 +538,7 @@ Everything above ran on a CPU. For a GPU, vLLM is a server built for them; its i
 - A smaller file is not proportionally faster, and speed is compared inside one engine, not across engines.
 - Batching trades waiting for throughput: 3.7 times the tokens a second, and each request waits for the whole batch.
 - The cache keeps `2 x layers x kv_heads x head_dim x bytes` for every token; turning it off gave the same tokens in about 7.6 times the time.
-- Fix the bar first, then measure the time to the first token and the p50 and p95 on the machine that will serve; the p95 of 32 requests is the second slowest.
+- State the bar in numbers, then measure the time to the first token and the p50 and p95 on the machine that will serve and compare each run with it; the p95 of 32 requests is the second slowest.
 
 **Common trap:** more clients at once means more work done sooner. On this two-thread CPU the 32 requests took 58.0 s with four clients against 52.1 s with one, and each request waited about four times as long.
 
@@ -628,7 +673,7 @@ answer_3 = [lost, gained, round(sign_test(lost, gained), 3)]
 
 </Exercise>
 
-**Can you do it?** *I can load one model at several bit widths and compare memory, speed and correct answers with a sign test, time batches and say what they cost in waiting, work out the cache of a request from the configuration, and measure a streaming server's time to the first token and p95 against a bar written first.*
+**Can you do it?** *I can load one model at several bit widths and compare memory, speed and correct answers with a sign test, time batches and say what they cost in waiting, work out the cache of a request from the configuration, and measure a streaming server's time to the first token and p95 against a stated bar.*
 Test: Exercise ml-engineer-serving-an-open-model-efficiently-2, done from the notebook without opening the hints.
 
-The pattern to remember: **give every trade a number and measure it on the machine that will serve: bits against rightness, batch against waiting, cache against memory, and a server against a bar written first.** The sizing of servers from a speed like the ones here is a function in lesson *AI in an organization* (MLE32, a draft); *RAG in production* (MLE30, a draft) puts the milliseconds of a reranker next to the model.
+The pattern to remember: **give every trade a number and measure it on the machine that will serve: bits against rightness, batch against waiting, cache against memory, and a server against a stated bar.** The sizing of servers from a speed like the ones here is a function in lesson *AI in an organization* (MLE32, a draft); *RAG in production* (MLE30, a draft) puts the milliseconds of a reranker next to the model.
