@@ -91,6 +91,7 @@ export const SPLITS: Record<string, readonly (readonly number[])[]> = {
 	'data-analyst': [[80, 85]],
 	'ml-engineer': [
 		[120, 125],
+		[140, 145],
 		[260, 265],
 	],
 	'data-engineer': [

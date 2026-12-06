@@ -6,12 +6,13 @@ description: Put the churn model behind a FastAPI service that checks its input,
 stage: ml-engineer
 order: 130
 level: advanced
-duration: 75
+duration: 100
 objectives:
   - Write an endpoint that validates input and returns a prediction
   - Add a health check that says whether the model is loaded
   - Package the service in a container
   - 'Make the service ready for a host: the port from the environment, and a health check the host can call'
+  - Read a secret from the environment, refuse to start without it, keep it out of the image, and make the image smaller
 prerequisites:
   - ml-engineer-experiment-tracking-and-reproducibility
   - ml-engineer-validating-model-data
@@ -43,8 +44,22 @@ sources:
     url: https://scikit-learn.org/stable/model_persistence.html
   - title: 'Google for Developers: Rules of Machine Learning, Rule 37 (accessed 2026-11-25)'
     url: https://developers.google.com/machine-learning/guides/rules-of-ml
+  - title: 'Docker documentation: docker container run, --env-file (accessed 2026-12-05)'
+    url: https://docs.docker.com/reference/cli/docker/container/run/
+  - title: 'Docker documentation: Build context, .dockerignore files (accessed 2026-12-05)'
+    url: https://docs.docker.com/build/concepts/context/
+  - title: 'Docker documentation: Multi-stage builds (accessed 2026-12-05)'
+    url: https://docs.docker.com/build/building/multi-stage/
+  - title: 'Python documentation: hmac.compare_digest (accessed 2026-12-05)'
+    url: https://docs.python.org/3/library/hmac.html
+  - title: 'Hugging Face documentation: Spaces overview (accessed 2026-12-05)'
+    url: https://huggingface.co/docs/hub/spaces-overview
+  - title: 'Google Cloud: Cloud Run pricing (accessed 2026-12-05)'
+    url: https://cloud.google.com/run/pricing
 status: published
 ---
+
+{/*TODO(owner): MLE13 section 5 (secrets and the smaller image), what ran on a Linux machine with a CPU and no GPU: the four images (`churn-service`, `churn-single`, `churn-slim`, `churn-leaky`) built and measured with `docker images` and `docker history`, the start with no token, the three statuses and the leak demo with `curl` and `docker run`, and `pytest` of `tests/test_secure.py` (7 tests). Versions: Docker Engine 29.9.2, uv 0.11.32, Python 3.13.18, FastAPI 0.165.0, skops 0.16.0, `python:3.13-slim`. Not run: any host, Docker Desktop, Windows or macOS, a registry push. The sandbox built the images with the host network and a local copy of the base image that trusts its proxy; neither is part of the lesson. The 32 MB of the saving that no named layer explains is open. This note is a comment, not a paragraph, because a published page must not render a TODO(owner).*/}
 
 ## The question
 
@@ -92,7 +107,7 @@ A service is a model with a door: the door checks what comes in, says when the m
 
 ## Learn by doing
 
-About 75 minutes, 4 new ideas: checking the request at the door, saying whether the service is ready, a test that calls it like a client, a container. This lesson works in the starter repository `ml-starter`, as [*Tracking experiments and making runs reproducible*](/ml-engineer/experiment-tracking-and-reproducibility/) (MLE3) did (catch up with `git checkout mle-13-start`, a checkpoint, explained in [MLE2](/ml-engineer/validating-model-data/#learn-by-doing)). The commands run in its folder. If your tracking store (where MLflow keeps your runs and registered models, from MLE3) has no champion (the registered model version marked as the one to serve) yet, run `uv run python -m ml_starter.train --C 0.1` and then `uv run python -m ml_starter.runs register` first.
+About 100 minutes, 5 new ideas: checking the request at the door, saying whether the service is ready, a test that calls it like a client, a container, a secret and a smaller image. This lesson works in the starter repository `ml-starter`, as [*Tracking experiments and making runs reproducible*](/ml-engineer/experiment-tracking-and-reproducibility/) (MLE3) did (catch up with `git checkout mle-13-start`, a checkpoint, explained in [MLE2](/ml-engineer/validating-model-data/#learn-by-doing)). The commands run in its folder. If your tracking store (where MLflow keeps your runs and registered models, from MLE3) has no champion (the registered model version marked as the one to serve) yet, run `uv run python -m ml_starter.train --C 0.1` and then `uv run python -m ml_starter.runs register` first.
 
 Add the three libraries of the service (FastAPI, which defines the endpoints; uvicorn, the program that runs the service and listens for requests; skops, which saves the model to a file) and `httpx2`, which the tests use to send requests, fetch the files of this lesson from the tag `mle-13-done`, and commit them:
 
@@ -420,6 +435,205 @@ nomodel
 
 The same image answers on the port it is given, and the container with no model is marked unhealthy by the health check, with nobody reading a log. On the writing machine, the same Linux sandbox, stopping the three took 1.1 seconds. A run with the command written without `exec`, which leaves the shell as the main process, took 10.3 seconds to stop the three (one run each; yours will differ), the kind of wait the FastAPI page links an explanation for.
 
+### 5. Keep the secret out of the image, and the image small
+
+**Idea.** A *secret* is a value that lets a caller in, here a token that every request must carry. If it sits in the code, it goes wherever the code goes: into Git, onto a teammate's laptop, into the image. So the service reads it from the *environment* (the named values that whoever starts a program hands to it) and refuses to start without it. There is no default: a service that falls back to `change-me` is open to anyone who guesses the default. This unit starts from the state after unit 4 (`git checkout mle-13-done` catches you up); its files are in `mle-13-plus-done`.
+
+```bash
+mkdir -p service
+git show mle-13-plus-done:.env.example > .env.example
+git show mle-13-plus-done:src/ml_starter/secure.py > src/ml_starter/secure.py
+git show mle-13-plus-done:tests/test_secure.py > tests/test_secure.py
+git show mle-13-plus-done:service/pyproject.toml > service/pyproject.toml
+git show mle-13-plus-done:service/uv.lock > service/uv.lock
+git show mle-13-plus-done:service/Dockerfile > service/Dockerfile
+git show mle-13-plus-done:service/Dockerfile.dockerignore > service/Dockerfile.dockerignore
+git show mle-13-plus-done:service/Dockerfile.single-stage > service/Dockerfile.single-stage
+```
+
+`secure.py` wraps the service of unit 1 without changing it. The first function reads the token and stops the program, with a message, when it is missing or empty.
+
+```python
+def read_token():
+    """The secret from the environment variable API_TOKEN. Missing or empty: stop at once, with a message, and never fall back to a default."""
+    token = os.environ.get("API_TOKEN", "")
+    if not token:
+        sys.exit("API_TOKEN is not set, so the service will not start. Set it in the environment (see .env.example), not in the code or the image.")
+    return token.encode()
+```
+
+The class wraps the whole application. It lets `/health` through, so that a host can ask whether the service is ready without holding the secret, and it answers 401 to any other request that does not carry `Authorization: Bearer` and the token.
+
+```python
+class Guard:
+    """Wraps another ASGI application: it answers 401 for a request without the right token, and passes everything else on."""
+
+    def __init__(self, application, token):
+        self.application = application
+        self.expected = b"Bearer " + token
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["path"] != "/health":
+            sent = dict(scope["headers"]).get(b"authorization", b"")
+            if not hmac.compare_digest(sent, self.expected):
+                await JSONResponse({"detail": "missing or wrong token"}, status_code=401)(scope, receive, send)
+                return
+        await self.application(scope, receive, send)
+```
+
+The Python documentation says `hmac.compare_digest` is designed to prevent timing analysis by never stopping early because of what the bytes contain, where a plain `==` can stop at the first difference. Because the guard stands around the application, a request without the token is refused before FastAPI reads its body: `tests/test_secure.py` sends a body with the region `"africa"` and no token and expects 401, not the 422 of unit 1.
+
+**Try it:** build the smaller image of this unit and start it with no token.
+
+```bash
+docker build -f service/Dockerfile -t churn-slim .
+docker run --rm churn-slim; echo "exit status $?"
+```
+
+**Predict:** Does the container start serving anyway, or stop? What is the exit status?
+
+<details>
+<summary>Reveal the result</summary>
+
+```console
+$ docker run --rm churn-slim; echo "exit status $?"
+API_TOKEN is not set, so the service will not start. Set it in the environment (see .env.example), not in the code or the image.
+exit status 1
+```
+
+</details>
+
+*Why:* The container stops at once with status 1, before any request, and the message names the fix. A container that stops at start-up is easy to see; a service that answers everyone is not.
+
+Now give it the token. `.env.example` is the file you commit: it names each variable and holds no real value. The real one goes in `.env`, which the starter's `.gitignore` already ignores. The Docker page for `docker container run` says `-e`, `--env` and `--env-file` set simple environment variables in the container.
+
+```bash
+echo "API_TOKEN=s3cret-for-the-demo" > .env
+docker run -d --name churn --env-file .env -p 8000:8000 churn-slim
+```
+
+Wait about ten seconds, then send the person of `scripts/person.json` three times: with no token, with a wrong one, and with the right one. Then ask `/health` with no token at all.
+
+```bash
+curl -s -w "  status %{http_code}\n" -H "Content-Type: application/json" -d @scripts/person.json localhost:8000/predict
+curl -s -w "  status %{http_code}\n" -H "Authorization: Bearer nope" -H "Content-Type: application/json" -d @scripts/person.json localhost:8000/predict
+curl -s -w "  status %{http_code}\n" -H "Authorization: Bearer s3cret-for-the-demo" -H "Content-Type: application/json" -d @scripts/person.json localhost:8000/predict
+curl -s -w "  status %{http_code}\n" localhost:8000/health
+docker stop churn
+docker rm churn
+```
+
+**Predict:** Which of the four requests get a score?
+
+<details>
+<summary>Reveal the result</summary>
+
+```console
+$ curl -s -w "  status %{http_code}\n" -H "Content-Type: application/json" -d @scripts/person.json localhost:8000/predict
+{"detail":"missing or wrong token"}  status 401
+$ curl -s -w "  status %{http_code}\n" -H "Authorization: Bearer nope" -H "Content-Type: application/json" -d @scripts/person.json localhost:8000/predict
+{"detail":"missing or wrong token"}  status 401
+$ curl -s -w "  status %{http_code}\n" -H "Authorization: Bearer s3cret-for-the-demo" -H "Content-Type: application/json" -d @scripts/person.json localhost:8000/predict
+{"churn_chance":0.3222071663153564,"model_version":"1"}  status 200
+$ curl -s -w "  status %{http_code}\n" localhost:8000/health
+{"status":"ok","model_version":"1"}  status 200
+```
+
+</details>
+
+*Why:* Only the request with the right token is scored, and the score is the one of unit 1 (0.3222071663153564). The token lives in `.env` on the machine that starts the container; the image holds no copy of it. `s3cret-for-the-demo` is a demo value: a real token is long and random.
+
+**The file that must stay out.** A secret leaves the machine when a Dockerfile copies the whole folder. `COPY . .` does that: it copies the build context (the folder you build from) into the image. The Docker page on the build context says the client reads `.dockerignore` in the root of the context and removes the matching files before the context is sent, and that a Dockerfile-specific ignore file takes precedence over it. The starter's `.dockerignore` from unit 4 is this:
+
+```bash
+cat .dockerignore
+```
+
+```console
+$ cat .dockerignore
+.git
+.venv
+__pycache__
+mlflow.db
+mlruns
+data
+tests
+scripts
+exercises
+```
+
+It does not list `.env`. Build a three-line Dockerfile that copies everything, and read the file from the image.
+
+```bash
+printf 'FROM python:3.13-slim\nWORKDIR /app\nCOPY . .\n' > exercises/leaky.Dockerfile
+docker build -q -f exercises/leaky.Dockerfile -t churn-leaky . > /dev/null
+docker run --rm churn-leaky cat /app/.env
+```
+
+**Predict:** Can someone who only has the image read the token?
+
+<details>
+<summary>Reveal the result</summary>
+
+```console
+$ docker run --rm churn-leaky cat /app/.env
+API_TOKEN=s3cret-for-the-demo
+```
+
+</details>
+
+*Why:* Yes: the token is in a layer of the image, and anyone who can pull the image can read it. The fix is a list that names it. `service/Dockerfile.dockerignore` sits beside `service/Dockerfile`, so it wins when that file builds, and it lists `.env`, every `.env.*` except `.env.example`, the tracking store, the table, the tests and the logs. Copy it next to the leaky Dockerfile and build again.
+
+```bash
+cp service/Dockerfile.dockerignore exercises/leaky.Dockerfile.dockerignore
+docker build -q -f exercises/leaky.Dockerfile -t churn-leaky . > /dev/null
+docker run --rm churn-leaky cat /app/.env
+docker run --rm churn-slim ls -a /app
+```
+
+```console
+$ docker run --rm churn-leaky cat /app/.env
+cat: /app/.env: No such file or directory
+$ docker run --rm churn-slim ls -a /app
+.
+..
+.venv
+model
+src
+```
+
+The slim image has a second protection: its Dockerfile copies only `src` and `model`, never the folder.
+
+**A smaller image.** The first image of unit 4 took 1.28 GB. The new one takes less than half of that, and two changes did it, one at a time. Build the middle step, which has the new libraries but one stage, and compare the three.
+
+```bash
+docker build -f service/Dockerfile.single-stage -t churn-single .
+docker images churn-service
+docker images churn-single
+docker images churn-slim
+```
+
+**Predict:** The first image installs everything `pyproject.toml` lists, 699 MB of libraries. What does the service itself import? Will the smaller image be under or over 700 MB, and which change saves more?
+
+<details>
+<summary>Reveal the result</summary>
+
+```console
+$ docker images churn-service
+IMAGE                  ID             DISK USAGE   CONTENT SIZE   EXTRA
+churn-service:latest   804c6005db56       1.28GB          294MB        
+$ docker images churn-single
+IMAGE                 ID             DISK USAGE   CONTENT SIZE   EXTRA
+churn-single:latest   82970578e583       649MB          152MB        
+$ docker images churn-slim
+IMAGE               ID             DISK USAGE   CONTENT SIZE   EXTRA
+churn-slim:latest   caaa9e32e7b5       536MB          121MB        
+```
+
+</details>
+
+*Why:* The first change is the list of libraries. `service/pyproject.toml` names the eight the service needs (FastAPI, uvicorn, pydantic, pandas, numpy, scikit-learn, skops and pandera) and leaves out MLflow and the table builder's libraries, so the environment shrinks from 699 MB to 268 MB and the image from 1.28 GB to 649 MB, 631 MB less. The biggest names left in it are `scipy` at 81 MB, `pandas` at 42 and `sklearn` at 32, and `scipy` stays because `uv.lock` lists it as a dependency of scikit-learn. The first image carried `pyarrow` at 165 MB, `duckdb` at 65 and `mlflow` at 51. The second change is the multi-stage build: the Docker page says each `FROM` begins a new stage and you copy only what you want into the last one, "leaving behind everything you don't want in the final image". `service/Dockerfile` installs the libraries in a first stage and copies only the finished `.venv` (281 MB) into a fresh `python:3.13-slim`, so the 77.2 MB layer that installs uv does not travel, and the install layer's 285 MB shrinks to the 281 MB that is copied: 113 MB less in all, 536 MB. The two layers named account for about 81 MB of those 113 (the 77.2 MB layer and the 4 MB between 285 and 281); the other 32 MB is not explained by the layer sizes that `docker history` printed. The image ids and sizes are from one run on the writing machine; yours will differ a little.
+
 <Aside type="tip" title="Remember">
 
 - A request is checked by the same class that checks the table, before the model sees it: a bad body gets 422.
@@ -427,8 +641,17 @@ The same image answers on the port it is given, and the container with no model 
 - The model is loaded once at startup, not for every request.
 - Test the service through its interface and compare its answers with the model file's, with a tolerance.
 - An image is built from the top down: put what changes least first, and let the port and the model file come from the environment.
+- A secret comes from the environment, never from a default; the service refuses to start without it, and `/health` stays open.
+- A file that holds a secret is named in the ignore list of the build, and an image that copies only `src` and `model` cannot carry it.
+- The libraries the service imports, and a last stage that copies only the finished environment, took the image from 1.28 GB to 536 MB.
 
 **Common trap:** a service whose answers nobody compared with the notebook's. Send the same people through both before anyone depends on it.
+
+</Aside>
+
+<Aside type="note" title="Run it on a free tier (optional)">
+
+A deployed container is the next step, and it needs an account, so nothing in this lesson depends on it. Before you try one, read what each host says about cost. The Hugging Face Spaces page says that Static Spaces are free for everyone and that "Gradio and Docker Spaces run on compute and require a paid plan to create". The Cloud Run pricing page lists a free tier of 2 million requests, 180,000 vCPU-seconds and 360,000 GiB-seconds a month for a service billed by request, and says the free tier is "aggregated across projects by billing account", so a billing account comes first. This lesson does not name a host as free. Check three things on the page of the host you pick: which account and billing details it asks for before it starts a container, whether you can set a spending cap or a budget alert, and whether an idle service scales to zero or keeps running and billing.
 
 </Aside>
 
@@ -651,7 +874,7 @@ The flawed route printed `[200, 200]`: with no model it answered 0.5 to everyone
 
 </Exercise>
 
-**Can you do it?** *I can put a model behind an API that checks its input with the contract, says whether it can answer, is tested through its interface against the model file, and runs in a container that follows a port from the environment.*
+**Can you do it?** *I can put a model behind an API that checks its input with the contract, says whether it can answer, is tested through its interface against the model file, and runs in a container that follows a port from the environment, takes its secret from the environment, and keeps that secret out of the image.*
 Test: Exercise ml-engineer-serving-a-model-api-2, done in the repository without opening the hints.
 
-The pattern to remember: **check at the door, say when you cannot answer, and compare the service's answers with the model's own.** The next lesson, *Monitoring, drift and retraining* (MLE14), watches this service from its request log and decides when to retrain or roll back.
+The pattern to remember: **check at the door, say when you cannot answer, and compare the service's answers with the model's own.** The next lesson, *Monitoring, drift and retraining* (MLE14a), watches this service from its request log and decides when to retrain or roll back.

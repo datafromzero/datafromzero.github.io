@@ -2,7 +2,7 @@
 
     python3 starters/ml-starter-checkpoints/check_lessons.py
 
-It covers three things, for each lesson that works in the repository (MLE2, MLE3, MLE13 to MLE16; MLE1 and MLE4 to MLE12 are Colab notebooks or pages with no repository code):
+It covers three things, for each lesson that works in the repository (MLE2, MLE3, MLE13 to MLE16, MLE14b and MLE31; MLE1 and MLE4 to MLE12 are Colab notebooks or pages with no repository code):
 
 1. Every fenced `python`, `markdown`, `sql`, `yaml`, `json`, `toml` or `dockerfile` block outside an `<Exercise>` must equal a file of
    the checkpoints (or the starter) or be a contiguous piece of one. A block that matches nothing is an error and the
@@ -24,29 +24,34 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 LESSONS = HERE.parent.parent / "src" / "content" / "docs" / "ml-engineer"
-NAMES = [  # (label, checkpoint number, lesson file)
-    ("MLE2", 2, "validating-model-data"),
-    ("MLE3", 3, "experiment-tracking-and-reproducibility"),
-    ("MLE13", 13, "serving-a-model-api"),
-    ("MLE14", 14, "monitoring-drift-and-retraining"),
-    ("MLE15", 15, "build-and-evaluate-simulation"),
-    ("MLE16", 16, "ml-capstone"),
+# The upgrade folders of the branch `plus` (see make_history.py), in the order they build on each other.
+PLUS = ["mle-13-plus-done", "mle-14-plus-done", "mle-14b-done", "mle-31-done"]
+NAMES = [  # (label, checkpoint number of the main chain, upgrade folders it may quote, lesson file)
+    ("MLE2", 2, [], "validating-model-data"),
+    ("MLE3", 3, [], "experiment-tracking-and-reproducibility"),
+    ("MLE13", 13, PLUS[:1], "serving-a-model-api"),
+    ("MLE14", 14, PLUS[:2], "monitoring-drift-and-retraining"),
+    ("MLE14b", 14, PLUS[:3], "ci-cd-for-ml-and-llm-apps"),
+    ("MLE31", 14, PLUS[:4], "deploying-to-the-cloud"),
+    ("MLE15", 15, [], "build-and-evaluate-simulation"),
+    ("MLE16", 16, [], "ml-capstone"),
 ]
-FILE_SUFFIXES = {".py", ".md", ".json", ".sql", ".yml", ".sh", ".toml", ".lock"}
-FILE_NAMES = {".gitignore", ".dockerignore", "Dockerfile"}
-CHECKED_LANGUAGES = {"python", "markdown", "sql", "yaml", "json", "toml", "dockerfile"}
+FILE_SUFFIXES = {".py", ".md", ".json", ".sql", ".yml", ".sh", ".toml", ".lock", ".conf", ".txt"}
+FILE_NAMES = {".gitignore", ".dockerignore", "Dockerfile", ".env.example", "Dockerfile.dockerignore", "Dockerfile.single-stage"}
+CHECKED_LANGUAGES = {"python", "markdown", "sql", "yaml", "json", "toml", "dockerfile", "nginx"}
 FENCE = re.compile(r"^(`{3,})(\w+)\n(.*?)^\1$", re.S | re.M)  # a fence of four backticks may hold fences of three
 BAD_CONSOLE = re.compile(r"Traceback \(most recent call last\)|(?<![:/\s])//(?![/\s])")
 TAUGHT = {}  # signs that a lesson teaches on purpose, by lesson label
 EXERCISE = re.compile(r"<Exercise\b.*?</Exercise>", re.S)
-GIT_SHOW = re.compile(r"git show (mle-\d\d-done):(\S+)")
+GIT_SHOW = re.compile(r"git show (mle-[\w-]+-done):(\S+)")
 MODULE = re.compile(r"uv run python -m ml_starter\.(\w+)")
 SCRIPT = re.compile(r"uv run python ([\w/]+\.py)")
 
 
-def checkpoint_files(number):
-    """Text of every file a lesson may quote: its own checkpoint, earlier ones and the starter."""
+def checkpoint_files(number, extra=()):
+    """Text of every file a lesson may quote: its own checkpoint, earlier ones, the upgrade folders it builds on and the starter."""
     folders = [HERE.parent / "ml-starter"] + [HERE / f"mle-{n:02d}-done" for n in range(1, number + 1) if (HERE / f"mle-{n:02d}-done").exists()]
+    folders += [HERE / name for name in extra]
     files = {}
     for folder in folders:
         for path in folder.rglob("*"):
@@ -85,13 +90,13 @@ def check_console(label, block):
 
 def main():
     errors = 0
-    for label, number, name in NAMES:
+    for label, number, extra, name in NAMES:
         page = next((path for path in (LESSONS / f"{name}.mdx", LESSONS / f"{name}.md") if path.exists()), LESSONS / f"{name}.mdx")
         if not page.exists():
             print(f"{label}: no page yet, skipped")
             continue
         text = page.read_text()
-        files = checkpoint_files(number)
+        files = checkpoint_files(number, extra)
         spans = [match.span() for match in EXERCISE.finditer(text)]
         matched = in_exercise = bash = 0
         for fence in FENCE.finditer(text):

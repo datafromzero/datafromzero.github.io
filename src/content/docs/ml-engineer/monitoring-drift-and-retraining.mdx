@@ -6,10 +6,10 @@ description: Log what a served model sees, tell data drift from concept drift, s
 stage: ml-engineer
 order: 140
 level: advanced
-duration: 60
+duration: 75
 objectives:
   - Tell data drift from concept drift
-  - Log inputs, predictions, latency and cost
+  - Log inputs, predictions, latency and cost, and find the slow step of a language-model request from its trace
   - Set an alert and a retraining trigger
   - Add a test that fails the build when quality drops
   - Define a rollback plan
@@ -24,8 +24,18 @@ sources:
     url: https://developers.google.com/machine-learning/guides/rules-of-ml
   - title: 'MLflow documentation: Model Registry (accessed 2026-11-25)'
     url: https://mlflow.org/docs/latest/ml/model-registry/
+  - title: 'MLflow documentation: LLM Tracing and Agent Observability (accessed 2026-12-05)'
+    url: https://mlflow.org/docs/latest/genai/tracing/
+  - title: 'MLflow documentation: Manual Tracing, the trace decorator (accessed 2026-12-05)'
+    url: https://mlflow.org/docs/latest/genai/tracing/app-instrumentation/manual-tracing/
+  - title: 'OpenTelemetry documentation: What is OpenTelemetry? (accessed 2026-12-05)'
+    url: https://opentelemetry.io/docs/what-is-opentelemetry/
+  - title: 'uv documentation: Managing dependencies, dependency groups (accessed 2026-12-05)'
+    url: https://docs.astral.sh/uv/concepts/projects/dependencies/
 status: published
 ---
+
+{/*TODO(owner): MLE14a section 5 (the trace of a language-model request), what ran on a Linux machine with a CPU and no GPU, two threads for the model: `scripts/trace_requests.py` once (five requests, one run), the answerer on one question, `pytest` of `tests/test_tracing.py` with a stub, and a sync with and without the `llm` group. Versions: Python 3.13.18, uv 0.11.32, MLflow 3.18.0, PyTorch 2.15.0 (CPU build), transformers 5.24.1, sentence-transformers 6.3.0, `ibm-granite/granite-4.0-350m` at revision bd8a1497065c0d6ba1ef19af6b0d2b14bacf71c2, `sentence-transformers/all-MiniLM-L6-v2` at revision 1110a243fdf4706b3f48f1d95db1a4f5529b4d41, corpus from the release tag v1.0.0. Not run: a GPU, other MLflow versions; the MLflow pages are the `latest` docs, and the need for `flush_trace_async_logging()` before reading a trace was seen on 3.18.0 and is not in them. The last line of the lesson names MLE15 as the next lesson: change it to MLE14b (CI/CD for ML and LLM apps) when MLE14b is published. This note is a comment, not a paragraph, because a published page must not render a TODO(owner).*/}
 
 ## The question
 
@@ -73,7 +83,7 @@ A served model keeps meeting new people: log what it sees, compare that with wha
 
 ## Learn by doing
 
-About 60 minutes, 4 new ideas: a request log, data drift, concept drift with a retraining trigger, a quality gate and a rollback. This lesson works in the starter repository `ml-starter`, as [*Serving a model behind an API*](/ml-engineer/serving-a-model-api/) (MLE13) did (catch up with `git checkout mle-14-start`, a checkpoint, explained in [MLE2](/ml-engineer/validating-model-data/#learn-by-doing)). The commands run in its folder, and the tracking store (where MLflow keeps your runs and registered models) needs the champion, the registered model version marked as the one to serve, of lesson [*Tracking experiments and making runs reproducible*](/ml-engineer/experiment-tracking-and-reproducibility/) (MLE3); see the first lines of MLE13 if it has none.
+About 75 minutes, 5 new ideas: a request log, data drift, concept drift with a retraining trigger, a quality gate and a rollback, a trace of a language-model request. This lesson works in the starter repository `ml-starter`, as [*Serving a model behind an API*](/ml-engineer/serving-a-model-api/) (MLE13) did (catch up with `git checkout mle-14-start`, a checkpoint, explained in [MLE2](/ml-engineer/validating-model-data/#learn-by-doing)). The commands run in its folder, and the tracking store (where MLflow keeps your runs and registered models) needs the champion, the registered model version marked as the one to serve, of lesson [*Tracking experiments and making runs reproducible*](/ml-engineer/experiment-tracking-and-reproducibility/) (MLE3); see the first lines of MLE13 if it has none.
 
 Fetch the files of this lesson from the tag `mle-14-done` and commit them. `serve.py` and `test_serve.py` replace the ones of MLE13: the service now logs, and the tests write their log to a folder of their own.
 
@@ -92,7 +102,7 @@ mkdir -p docs
 git show mle-14-done:docs/rollback_plan.md > docs/rollback_plan.md
 uv run pytest -q -W ignore::DeprecationWarning
 git add -A
-git commit -m "MLE14: watch the service"
+git commit -m "MLE14a: watch the service"
 ```
 
 ```console
@@ -392,6 +402,93 @@ version 2  C=1e-05 seed=2026  cv_auc_mean 0.667
 
 The bad version answered 0.517 for the person that version 1 gives 0.322, and named itself (`model_version` 2). After `back` the service says version 1 and gives 0.3222071663153564, the same as before the release, to the last digit.
 
+### 5. Trace one request to a language model
+
+**Idea.** An answerer that uses a language model does four things for each question: it finds the lesson chunks that match (*retrieve*), builds the request to the model (*prompt*), asks the model (*generate*) and checks that the reply is valid JSON citing a source it was given (*check*). The request log of unit 1 says how long a request took, not which of the four took it. A *trace* is the record of one request, with one id; a *span* is one step of it, with its start and end time and any facts you attach. MLflow's tracing page describes its tracing as "fully OpenTelemetry-compatible", and OpenTelemetry's page describes it as an observability framework and toolkit for generating, exporting and collecting telemetry data such as traces, metrics and logs. The answerer is the one of lessons [*A retrieval pipeline: chunk, embed, search, answer with citations*](/ml-engineer/rag-retrieval-pipeline/) (MLE9) and [*Evaluating LLM and RAG systems*](/ml-engineer/llm-and-rag-evaluation/) (MLE10), now a class in the repository that answers with `ibm-granite/granite-4.0-350m` on the CPU.
+
+This unit starts from the state after unit 4 (`git checkout mle-14-done` catches you up); its files are in `mle-14-plus-done`. The libraries of the model sit in an optional dependency group named `llm`: the uv page says uv includes the `dev` group by default, so a plain `uv sync` does not install `llm`, and `uv sync --group llm` does. `torch` alone takes 777 MB of the environment. The first run also downloads the two models and the eight SQL lessons of the corpus (from the release tag `v1.0.0` of this site), and keeps the lessons in `corpus/`.
+
+```bash
+git show mle-14-plus-done:pyproject.toml > pyproject.toml
+git show mle-14-plus-done:uv.lock > uv.lock
+git show mle-14-plus-done:.gitignore > .gitignore
+git show mle-14-plus-done:src/ml_starter/answerer.py > src/ml_starter/answerer.py
+git show mle-14-plus-done:src/ml_starter/golden.py > src/ml_starter/golden.py
+git show mle-14-plus-done:src/ml_starter/tracing.py > src/ml_starter/tracing.py
+git show mle-14-plus-done:scripts/trace_requests.py > scripts/trace_requests.py
+git show mle-14-plus-done:tests/test_tracing.py > tests/test_tracing.py
+uv sync --group llm
+uv run --group llm python -m ml_starter.answerer "What does PARTITION BY do inside OVER?"
+```
+
+```console
+$ uv run --group llm python -m ml_starter.answerer "What does PARTITION BY do inside OVER?"
+"PARTITION BY inside OVER does the following: it fences the rows into blocks (partitions) based on the specified store_id, and the function never looks outside the current row's block. This means that the function does not merge related rows and does not include ties in the result." cites [2]; 532 prompt and 71 completion tokens, 8.9 s
+```
+
+The answer cites one source, and the model read 532 tokens and wrote 71. The trace needs one decorator on each step. `tracing.py` makes a copy of the answerer whose steps are decorated, so the answerer itself stays as it was. `@mlflow.trace` makes a span for the function it wraps, named and typed as you say; the model's span also gets two attributes, the tokens in and out.
+
+```python
+class TracedAnswerer(Answerer):
+    """The answerer with a span around each of its four steps and one around the whole request."""
+
+    @mlflow.trace(name="retrieve", span_type="RETRIEVER")
+    def retrieve(self, question):
+        return super().retrieve(question)
+
+    @mlflow.trace(name="prompt", span_type="CHAIN")
+    def make_messages(self, question, found):
+        return super().make_messages(question, found)
+
+    @mlflow.trace(name="generate", span_type="LLM")
+    def generate(self, messages, max_new_tokens=100):
+        reply = super().generate(messages, max_new_tokens)
+        mlflow.get_current_active_span().set_attributes({"prompt_tokens": int(reply["prompt_tokens"]), "completion_tokens": int(reply["completion_tokens"])})
+        return reply
+```
+
+A request writes one line to its own log, `logs/llm_requests.jsonl`, in the style of unit 1, and the line carries the trace id. The cost is the tokens times two prices that MLE8 assumed, 1.00 and 5.00 dollars for a million tokens in and out; they are no provider's prices.
+
+```python
+def cost_usd(prompt_tokens, completion_tokens):
+    """The dollars of one request at the assumed prices."""
+    return (prompt_tokens * PRICE_IN_PER_MILLION + completion_tokens * PRICE_OUT_PER_MILLION) / 1_000_000
+```
+
+**Try it:** answer five requests, four questions the corpus covers and one it does not ("How tall is Mount Everest?"). The script then reads the traces back from the store (the same `mlflow.db` as MLE3, in an experiment of its own) and prints the milliseconds of each step.
+
+```bash
+uv run --group llm python scripts/trace_requests.py
+head -1 logs/llm_requests.jsonl
+```
+
+**Predict:** Which of the four steps takes most of a request? What does the fifth request, the one about a mountain, spend its time on?
+
+<details>
+<summary>Reveal the result</summary>
+
+```console
+$ uv run --group llm python scripts/trace_requests.py
+request   retrieve    prompt  generate     check  total ms  tokens in   out    cost USD
+req-1           16         0      7663         0      7762        448    62    0.000758
+req-2           11         0      2676         0      2689        507    14    0.000577
+req-3           10         0      6269         0      6281        438    60    0.000738
+req-4           10         0      2437         0      2449        465    15    0.000540
+req-5           10         -         -         -        11          0     0    0.000000
+
+median latency 2689 ms, total cost 0.002613 USD
+slowest request req-1: its slowest step is generate (7663 ms of 7762)
+log line req-1 carries trace_id tr-8098710a15bbc3364faccc590248d896; the store holds 4 step spans for it
+$ head -1 logs/llm_requests.jsonl
+{"request_id": "req-1", "trace_id": "tr-8098710a15bbc3364faccc590248d896", "answered": true, "prompt_tokens": 448, "completion_tokens": 62, "latency_ms": 7761.6, "cost_usd": 0.000758}
+```
+
+</details>
+
+*Why:* The model's step, `generate`, takes 2,437 to 7,663 ms; the other three take 16 ms or less together (`prompt` and `check` round to 0). The total of request 1, 7,762 ms, is more than its spans add up to (7,663 + 16 = 7,679 ms): the rest, about 83 ms, is outside the four spans. In these four requests the time follows the tokens written, not the length of the prompt: request 1 wrote 62 tokens in 7,663 ms and request 3 wrote 60 in 6,269 ms, while request 2, with the longest prompt (507 tokens), wrote 14 in 2,676 ms. So on this CPU the lever is a shorter answer, and the retrieval step is not worth tuning for speed. The mountain question stops after `retrieve`: 11 ms in all and no dollars, because no chunk reaches the cosine threshold of 0.40 in `answerer.py`, so the answerer refuses before it calls the model. Request 4 has `answered: false` and still cost 0.00054 dollars: the model wrote 15 tokens and the reply gave no answer. The milliseconds, tokens and trace ids are from one run on the writing machine's CPU with two threads and no GPU; yours will differ, and four requests are too few to say more than this pattern.
+
+A line of the log and its trace now join on the trace id: the line names the id, and the store returns the four spans for it. One behavior the MLflow pages do not state, seen on MLflow 3.18.0: a trace is written in the background, so reading it back straight after the request needs `mlflow.flush_trace_async_logging()` first, which `span_milliseconds` calls.
+
 <Aside type="tip" title="Remember">
 
 - A request log holds the request's id, its inputs, the chance, the model version, the milliseconds and the dollars.
@@ -399,6 +496,7 @@ The bad version answered 0.517 for the person that version 1 gives 0.322, and na
 - Drift in the inputs needs no outcomes and says look; quality needs outcomes, which arrive late.
 - A retraining trigger is a rule with a number and a count of weeks, written before it is needed.
 - A gate is a test that fails the build when the held-out score drops, and a rollback plan is written and tried before the incident.
+- A trace gives one request one id and a span for each step, so the slow step is read from the trace; the log line names the id.
 
 **Common trap:** retraining whenever an input drifts. In the replay the alert fired for seven weeks while the quality rose.
 
@@ -586,7 +684,7 @@ The flawed monitor printed `2026-03-02`, a quiet week. Its reference held the ca
 
 </Exercise>
 
-**Can you do it?** *I can log what a served model sees, read drift in its inputs with PSI, check quality when the labels arrive, write a retraining trigger and a rollback plan with numbers, and add a gate that fails the build when the held-out score drops.*
+**Can you do it?** *I can log what a served model sees, read drift in its inputs with PSI, check quality when the labels arrive, write a retraining trigger and a rollback plan with numbers, and add a gate that fails the build when the held-out score drops, and trace a request to a language model to find its slow step.*
 Test: Exercise ml-engineer-monitoring-drift-and-retraining-2, done in the repository without opening the hints.
 
 The pattern to remember: **log what the model sees, alert on inputs, trigger on outcomes, gate before release and roll back after.** The next lesson, *Simulation: build and evaluate in a time box* (MLE15), puts these pieces on a new question and a clock.

@@ -15,7 +15,7 @@ What you can show instead is a project. If you want a sheet for yourself, the [c
 
 ### How long it takes
 
-From the first Excel lesson to the capstone of this track, the lessons state about **134 hours** in all: 8,030 minutes in 149 lessons. That is 27 weeks at 5 hours a week, or 14 weeks at 10 hours a week.
+From the first Excel lesson to the capstone of this track, the lessons state about **135 hours** in all: 8,070 minutes in 149 lessons. That is 27 weeks at 5 hours a week, or 14 weeks at 10 hours a week.
 
 | Stage | Lessons | Minutes | Hours and minutes |
 |---|---:|---:|---:|
@@ -23,10 +23,10 @@ From the first Excel lesson to the capstone of this track, the lessons state abo
 | SQL | 39 | 1,895 | 31 h 35 min |
 | Python | 28 | 1,320 | 22 h 00 min |
 | Advanced core | 44 | 2,710 | 45 h 10 min |
-| ML / AI Engineer | 16 | 1,270 | 21 h 10 min |
-| Total | 149 | 8,030 | 133 h 50 min |
+| ML / AI Engineer | 16 | 1,310 | 21 h 50 min |
+| Total | 149 | 8,070 | 134 h 30 min |
 
-Left out: the optional deep dive on deep learning, NLP and production AI (13 lessons, 1365 minutes; 4 are not published yet), which is not required for a first job. The minutes are the ones printed on each lesson. They are estimates for a beginner who does every exercise, so some lessons will take you longer. If you already know a stage, take its placement test (Excel / Sheets, SQL, Python and the advanced core each end their page with one) and take that stage's hours off the total.
+Left out: the optional deep dive on deep learning, NLP and production AI (14 lessons, 1440 minutes; 5 are not published yet), which is not required for a first job. The minutes are the ones printed on each lesson. They are estimates for a beginner who does every exercise, so some lessons will take you longer. If you already know a stage, take its placement test (Excel / Sheets, SQL, Python and the advanced core each end their page with one) and take that stage's hours off the total.
 
 ### The capstone
 

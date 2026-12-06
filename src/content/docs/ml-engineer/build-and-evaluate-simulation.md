@@ -46,7 +46,7 @@ Try each one from memory, then open the answer. Forgot? Follow the link back to 
 
    </details>
 
-2. In [*Monitoring, drift and retraining*](/ml-engineer/monitoring-drift-and-retraining/#1-log-what-the-service-saw) (MLE14), which two columns of the request log give the speed and the compute cost of a request?
+2. In [*Monitoring, drift and retraining*](/ml-engineer/monitoring-drift-and-retraining/#1-log-what-the-service-saw) (MLE14a), which two columns of the request log give the speed and the compute cost of a request?
 
    <details>
    <summary>answer</summary>
@@ -59,7 +59,7 @@ Try each one from memory, then open the answer. Forgot? Follow the link back to 
 
 **Time.** 90 minutes: the scope note 8; the baselines 12; the candidate 20; the evaluation 20 (the numbers 10, the failure slice 10); serving and the cost line 12; the recommendation 5; the AI log 3 (write each row as you use an output); scoring yourself 10. Use a timer, not this page.
 
-**Tools.** Your own `ml-starter`, as it was left by [*Monitoring, drift and retraining*](/ml-engineer/monitoring-drift-and-retraining/) (MLE14) (`git checkout mle-15-start` to catch up: a checkpoint, explained in [MLE2](/ml-engineer/validating-model-data/#learn-by-doing)), and `uv run`. Nothing has to be fetched. The reference answer is the folder `reference/` of the tag `mle-15-done`: do not open it until you have scored yourself.
+**Tools.** Your own `ml-starter`, as it was left by [*Monitoring, drift and retraining*](/ml-engineer/monitoring-drift-and-retraining/) (MLE14a) (`git checkout mle-15-start` to catch up: a checkpoint, explained in [MLE2](/ml-engineer/validating-model-data/#learn-by-doing)), and `uv run`. Nothing has to be fetched. The reference answer is the folder `reference/` of the tag `mle-15-done`: do not open it until you have scored yourself.
 
 **AI.** Allowed, as at work. Start from a context pack as in [*Prompting with the data in the room*](/core/prompting-with-the-data-in-the-room/) (C37), run the five checks of [*Trust, but verify: checking AI output*](/core/trust-but-verify-ai-output/) (C38) on every output, and log a verdict for each, in the format of [*RAG and agents: what they are and how to judge them*](/core/ai-literacy-rag-and-agents/) (C43). The capstone grades the log at length; here it is one rubric item.
 
@@ -245,7 +245,7 @@ The seven earlier runs of the same 200 requests gave a median of 10.83 ms for th
 
 ### The recommendation
 
-> **Do not ship the candidate; keep the champion.** Over the champion it hits 5 more of 1,113, with an interval of -12 to +17, which is a tie, and it takes 2.5 times as long and a file 100 times larger. At the top quarter the channel rule Priya uses today ties with both models (the champion's gain over it is 11 hits, interval -4 to +27); over the whole ranking both models score a higher AUC than the rule, 0.690 and 0.686 against 0.661, with intervals for the differences that exclude 0, but support phones only one person in four. Web is the weak spot. What would change this: a gain whose interval excludes 0 on a new split of labeled people. The way back if a model is released: `uv run python -m ml_starter.rollback back` (MLE14).
+> **Do not ship the candidate; keep the champion.** Over the champion it hits 5 more of 1,113, with an interval of -12 to +17, which is a tie, and it takes 2.5 times as long and a file 100 times larger. At the top quarter the channel rule Priya uses today ties with both models (the champion's gain over it is 11 hits, interval -4 to +27); over the whole ranking both models score a higher AUC than the rule, 0.690 and 0.686 against 0.661, with intervals for the differences that exclude 0, but support phones only one person in four. Web is the weak spot. What would change this: a gain whose interval excludes 0 on a new split of labeled people. The way back if a model is released: `uv run python -m ml_starter.rollback back` (MLE14a).
 
 It scores 2 on item 7: the decision in one sentence, the evidence with its interval, what would change it and the way back.
 

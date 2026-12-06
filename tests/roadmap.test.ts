@@ -21,6 +21,8 @@ describe('lessonCode', () => {
 		assert.equal(lessonCode('sql', 80), 'S8');
 		assert.equal(lessonCode('data-analyst', 30), 'DA3');
 		assert.equal(lessonCode('ml-engineer', 120), 'MLE12a');
+		assert.equal(lessonCode('ml-engineer', 140), 'MLE14a');
+		assert.equal(lessonCode('ml-engineer', 145), 'MLE14b');
 	});
 	test('an inserted lesson keeps its neighbors codes', () => {
 		assert.equal(lessonCode('excel', 25), 'E2b');
