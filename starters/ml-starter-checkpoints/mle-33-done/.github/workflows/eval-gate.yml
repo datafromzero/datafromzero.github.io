@@ -1,0 +1,64 @@
+name: Eval gate
+
+# Two jobs, two required checks. Both must pass before any pull request can merge.
+# There is no `paths:` filter on purpose: a workflow skipped by a path filter leaves its checks "Pending", and a required check that stays pending blocks the pull request.
+on:
+  pull_request:
+
+jobs:
+  tests:
+    name: tests and AUC gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: "0.11.32"
+          enable-cache: true
+      - name: Install the project
+        run: uv sync --locked
+      - name: Run the tests, the AUC gate of lesson MLE14a among them
+        run: uv run pytest -q
+
+  golden:
+    name: golden questions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: "0.11.32"
+          enable-cache: true
+      - name: Install the project and the language-model group
+        run: uv sync --locked --group llm
+      - name: Answer the golden questions with the proposed prompt
+        run: uv run python scripts/golden_gate.py prompts/answerer.txt
+
+  agent:
+    name: assistant golden tasks and trajectory
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: "0.11.32"
+          enable-cache: true
+      - name: Install the project, the language-model group and the agent group
+        run: uv sync --locked --group llm --group agent
+      - name: Build the lesson store from the release tag
+        run: uv run python -m ml_starter.lessons build v1.0.0
+      - name: Serve the model on the runner's CPU
+        run: |
+          nohup scripts/serve_model.sh > server.log 2>&1 &
+          for second in $(seq 1 120); do
+            curl -sf http://127.0.0.1:8123/v1/models > /dev/null && exit 0
+            sleep 1
+          done
+          cat server.log
+          exit 1
+      - name: Run the golden tasks, check the answers and the calls against the floors
+        run: uv run python scripts/agent_gate.py prompts/lesson_assistant.txt
