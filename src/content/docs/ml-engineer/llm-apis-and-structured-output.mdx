@@ -19,7 +19,7 @@ prerequisites:
   - core-ai-literacy-rag-and-agents
   - python-apis-and-web-data
 notebook: notebooks/ml-engineer/ml-engineer-llm-apis-and-structured-output.ipynb
-reviewed: 2026-11-30
+reviewed: 2026-12-05
 sources:
   - title: 'Model card: ibm-granite/granite-4.0-1b (accessed 2026-11-26)'
     url: https://huggingface.co/ibm-granite/granite-4.0-1b
@@ -27,8 +27,6 @@ sources:
     url: https://huggingface.co/ibm-granite/granite-4.0-1b/raw/6a7381ba1f54d684ff508d991aeb7dc580157103/generation_config.json
   - title: 'Hugging Face documentation: Text generation, generation parameters (accessed 2026-11-30)'
     url: https://huggingface.co/docs/transformers/main_classes/text_generation
-  - title: 'Hugging Face documentation: Generation strategies (accessed 2026-11-30)'
-    url: https://huggingface.co/docs/transformers/generation_strategies
   - title: 'Holtzman et al., The Curious Case of Neural Text Degeneration (nucleus sampling), abstract (accessed 2026-11-30)'
     url: https://arxiv.org/abs/1904.09751
   - title: 'Model card: ibm-granite/granite-4.0-350m (accessed 2026-11-30)'
@@ -39,10 +37,8 @@ sources:
     url: https://pydantic.dev/docs/validation/latest/errors/validation_errors/
   - title: 'Requests documentation: Quickstart, JSON response content (accessed 2026-11-25)'
     url: https://requests.readthedocs.io/en/latest/user/quickstart/
-  - title: 'Hugging Face documentation: Utilities for generation, TextIteratorStreamer (accessed 2026-12-05)'
-    url: https://huggingface.co/docs/transformers/main/en/internal/generation_utils
-  - title: 'Hugging Face documentation: KV cache, prefill a cache (prefix caching) (accessed 2026-12-05)'
-    url: https://huggingface.co/docs/transformers/main/en/kv_cache
+  - title: 'Hugging Face transformers v5.24.1: src/transformers/generation/streamers.py, TextIteratorStreamer (accessed 2026-12-05)'
+    url: https://raw.githubusercontent.com/huggingface/transformers/v5.24.1/src/transformers/generation/streamers.py
   - title: 'OpenAI documentation: Prompt caching (accessed 2026-12-05)'
     url: https://developers.openai.com/api/docs/guides/prompt-caching
 status: published
@@ -210,7 +206,7 @@ top_p 0.5 13 4
 
 The first line gives the vocabulary, the chance of the 5 likeliest first tokens and how many first tokens top-p 0.9 keeps. Then, per setting: different replies of 30, replies cut off. Top-p 0.9 left 28, as with no cut: the chances are spread out. Top-k 5 and top-p 0.5 cut harder, to 15 and 13. A cut changed variety, not length.
 
-The last three lines change only the limit: tokens written (end marker included) and replies cut off. Limit 12 cut 2 replies, one before its name; limit 100 cut none and wrote 160 tokens against 142. A stop string, here a newline, ends a reply when it appears; it never did. Beam search, which keeps several candidate replies, suits tasks tied to an input, says the Hugging Face documentation.
+The last three lines change only the limit: tokens written (end marker included) and replies cut off. Limit 12 cut 2 replies, one before its name; limit 100 cut none and wrote 160 tokens against 142. A stop string, here a newline, ends a reply when it appears; it never did. Beam search, which keeps several candidate replies at once, is switched on by `num_beams` above 1; the notebook never sets it.
 
 </details>
 
@@ -348,7 +344,7 @@ A hosted API usually takes the same three things: the messages, the settings and
 
 The setup cell of this unit writes the help box of the site as a longer prompt: house rules of 368 words (`HELP_RULES`), six earlier turns (`HISTORY`), a source paragraph (`CONTEXT`) and the question of the moment (`ASK`).
 
-**Try it:** stream the same question twice, alone and with the house rules in front. `TextIteratorStreamer` queues the text while `generate` runs in a thread, so the loop can note when the first piece arrives.
+**Try it:** stream the same question twice, alone and with the house rules in front. The source file of `TextIteratorStreamer` describes it as a streamer that stores print-ready text in a queue for a downstream application to read as an iterator, and its example runs `generate` in a separate thread so that the text can be fetched without blocking; the loop below does the same, so it can note when the first piece arrives.
 
 ```python
 import threading
@@ -402,7 +398,7 @@ long 511 34 7.5 21.57 2.4
 **Try it:** measure each part, then the whole request, then cut.
 
 ```python
-TOKEN_BUDGET = 700                                                        # prompt tokens: a limit we choose, about money and memory, not the window
+TOKEN_BUDGET = 700                                                          # prompt tokens: a limit we choose, about money and memory, not the window
 parts = {"rules": HELP_RULES, "history": " ".join(q + " " + a for q, a in HISTORY), "source": CONTEXT, "question": ASK}
 
 
@@ -421,7 +417,7 @@ def tokens_of(turns):
 sizes = {name: len(tok(text)["input_ids"]) for name, text in parts.items()}
 print(sizes, tokens_of(HISTORY), tokens_of(HISTORY) - sum(sizes.values()))
 kept = list(HISTORY)
-while tokens_of(kept) > TOKEN_BUDGET:                                     # drop the oldest turn until the request fits; rules, source and question stay
+while tokens_of(kept) > TOKEN_BUDGET:                                      # drop the oldest turn until the request fits; rules, source and question stay
     kept.pop(0)
 print(len(kept), tokens_of(kept), kept[0][0])
 window = llm.config.max_position_embeddings
@@ -443,7 +439,7 @@ print(window, round(tokens_of(HISTORY) / window * 100, 2), round(tokens_of(HISTO
 
 *Why:* The first line has the four sizes, the tokens of the whole request, and the 76 tokens that belong to none of the four: the markers the chat template wraps around each of the 14 messages, and the words that join the source to the question. At 793 the request is 93 tokens over the budget, so the cell drops the three oldest of the six turns, and the request is exactly 700 tokens with "What does COALESCE do?" as the oldest turn kept. The last line is the window (131,072), the share of it that the full request uses (0.61 percent), and the prompt cost of 1,000 requests at the assumed $1.00 per million tokens: $0.793 whole, $0.70 cut. Nothing here was close to the window. The cut saves $0.093 per 1,000 requests, and the model no longer sees the three turns that went. Cutting is a choice: this one keeps the newest turns, another might summarize the oldest.
 
-**Idea.** All 8 questions of the help box start with the same 491 tokens, the house rules, and the model reads them again for every request. As it reads tokens the model keeps a *cache* of the keys and values it computes for them, and the Hugging Face documentation says that a cache can be filled with a prefix once and reused to generate different sequences: it copies the stored cache for each new sequence, so that one request does not add its tokens to the stored prefix. `generate` then computes only the tokens that come after the prefix.
+**Idea.** All 8 questions of the help box start with the same 491 tokens, the house rules, and the model reads them again for every request. As it reads tokens the model keeps a *cache* of the keys and values it computes for them. If the cache of the shared prefix is computed once and handed to `generate`, only the tokens that come after the prefix have to be computed. Each request below gets its own copy of the stored cache.
 
 **Try it:** answer the 8 questions in `ASKED8` from scratch and from the stored prefix, and print the seconds, whether the replies are the same, and the size of the stored prefix.
 
@@ -493,12 +489,12 @@ max score difference 5.91278076171875e-05 True
 
 </details>
 
-*Why:* The first line has the tokens of the prefix, the seconds to compute its cache once, the seconds for the 8 replies from scratch, the seconds with the stored prefix, and the number of replies that are the same both ways. The 8 replies take 103.4 seconds from scratch and 43.5 seconds with the stored prefix, which is 59.9 seconds less: about 7.5 seconds for each reply, close to the 8.9 seconds it took to compute the prefix once. All 8 replies are the same. The second line is the stored prefix in megabytes (80.4), in bytes for each token (163,840) and in gigabytes for a whole window of 131,072 tokens (21.5). The 163,840 is 40 layers (card), times 4 key-value heads (card), times 128 numbers for each head (card), times 2 for a key and a value, times 4 bytes for a 32-bit number. The last line compares the scores of the next token for the first question, from the whole request and from the new tokens plus the stored prefix: they differ by at most 0.00006, and the best token is the same. They are not identical, because the numbers are added up in a different order. So the 8 replies matched here, and a longer reply could still drift apart at a near tie. The saving costs memory for as long as the prefix is kept, and a full window would need more than the 6.5 GB of the model's own numbers. Seconds depend on the machine; the saving here is one request's worth of the prefix.
+*Why:* The first line has the tokens of the prefix, the seconds to compute its cache once, the seconds for the 8 replies from scratch, the seconds with the stored prefix, and the number of replies that are the same both ways. The 8 replies take 103.4 seconds from scratch and 43.5 seconds with the stored prefix, which is 59.9 seconds less: about 7.5 seconds for each reply, close to the 8.9 seconds it took to compute the prefix once. All 8 replies are the same. The second line is the stored prefix in megabytes (80.4), in bytes for each token (163,840) and in gigabytes for a whole window of 131,072 tokens (21.5). The 163,840 is 40 layers (card), times 4 key-value heads (card), times 128 numbers for each head (card), times 2 for a key and a value, times 4 bytes for a 32-bit number. The last line compares the scores of the next token for the first question, from the whole request and from the new tokens plus the stored prefix: they differ by at most 0.00006, and the best token is the same. They are not identical, because the numbers are added up in a different order. So the 8 replies matched here, and a longer reply could still drift apart at a near tie. The saving costs memory for as long as the prefix is kept, and a full window would need more than the 6.5 GB of the model's own numbers. Seconds depend on the machine; each reply saves about the time it takes to compute the prefix once.
 
 <details>
 <summary>Optional: a hosted API and cached tokens</summary>
 
-A hosted API reuses a shared prefix in the same spirit. The OpenAI guide to prompt caching says that the cache holds the key-value tensors of a reusable prefix, that a later request with the same prefix can reuse them, and that cached input is charged at a reduced rate that varies by model, with the rates on its pricing page. This lesson never calls a hosted API (D60: no key), so no number about such a saving appears here. With your own key, copy the cached-input price of your provider, send the 8 questions with the same house rules in front, and multiply the prefix tokens by the two prices.
+A hosted API reuses a shared prefix in the same spirit. The OpenAI guide to prompt caching says that the cache holds the key-value tensors of a reusable prefix, that a later request with the same prefix can reuse them, and that cached input is charged at a reduced rate that varies by model, with the rates on its pricing page. This lesson needs no key and never calls a hosted API, so no number about such a saving appears here. Check your provider's minimum cacheable length first: the same page gives 1,024 tokens for its newest models and says earlier models vary by request settings, and the prefix of this lesson is only 491 tokens. With your own key, copy the cached-input price of your provider, send the 8 questions with the same house rules in front, and multiply the prefix tokens by the two prices.
 
 </details>
 
