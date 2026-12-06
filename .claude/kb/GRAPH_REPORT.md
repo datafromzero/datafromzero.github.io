@@ -5,8 +5,8 @@ Lookup: `node scripts/kb.mjs query <terms>` | `path <a> <b>` | `explain <id>`. I
 
 ## Summary
 
-- 1863 nodes, 2585 edges, 226 communities (718 isolated nodes).
-- Nodes: agent 8, build plan 9, component 48, config 10, content 324, content-type 5, decision 70, dependency 26, design-section 15, doc 44, i18n 6, layout 1, module 36, npm-script 31, page 12, research-section 523, rule 11, script 210, skill 1, spec-section 26, starlight-component 6, style 10, symbol 417, template 2, token 12.
+- 1864 nodes, 2585 edges, 226 communities (719 isolated nodes).
+- Nodes: agent 8, build plan 9, component 48, config 10, content 325, content-type 5, decision 70, dependency 26, design-section 15, doc 44, i18n 6, layout 1, module 36, npm-script 31, page 12, research-section 523, rule 11, script 210, skill 1, spec-section 26, starlight-component 6, style 10, symbol 417, template 2, token 12.
 - Edges: defines 417, imports 60, mentions 1319, overrides 6, references 33, runs 18, specified-by 4, uses 679, uses-token 44, validated-by 5.
 
 ## God nodes (highest degree)

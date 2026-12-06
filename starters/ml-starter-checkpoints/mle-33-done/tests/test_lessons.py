@@ -105,6 +105,19 @@ def test_a_lesson_made_a_draft_is_no_longer_cited(store, docs):
     assert store.lesson("sql-joins") is None
 
 
+def test_the_store_opened_by_the_server_cannot_be_written(tmp_path, docs):
+    path = tmp_path / "lessons.duckdb"
+    writer = LessonStore(path)
+    writer.update(docs, FakeEncoder())
+    writer.db.close()
+    reader = LessonStore(path, read_only=True)
+    assert reader.counts()[2] == 3
+    with pytest.raises(Exception, match="read-only"):
+        reader.db.execute("DELETE FROM lessons")
+    with pytest.raises(Exception, match="read-only"):
+        reader.db.execute("UPDATE lessons SET status = 'published'")
+
+
 def test_a_link_carries_the_anchor_of_its_section(store):
     vector = store.encoder.encode(["select picks columns from a table"])[0]
     assert store.search(vector, k=1)[0]["url"].endswith("/sql/basics/#the-big-idea")
