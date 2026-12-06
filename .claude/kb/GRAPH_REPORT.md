@@ -5,18 +5,18 @@ Lookup: `node scripts/kb.mjs query <terms>` | `path <a> <b>` | `explain <id>`. I
 
 ## Summary
 
-- 1860 nodes, 2576 edges, 226 communities (718 isolated nodes).
-- Nodes: agent 8, build plan 9, component 48, config 10, content 321, content-type 5, decision 70, dependency 26, design-section 15, doc 44, i18n 6, layout 1, module 36, npm-script 31, page 12, research-section 523, rule 11, script 210, skill 1, spec-section 26, starlight-component 6, style 10, symbol 417, template 2, token 12.
-- Edges: defines 417, imports 60, mentions 1317, overrides 6, references 33, runs 18, specified-by 4, uses 672, uses-token 44, validated-by 5.
+- 1861 nodes, 2579 edges, 226 communities (718 isolated nodes).
+- Nodes: agent 8, build plan 9, component 48, config 10, content 322, content-type 5, decision 70, dependency 26, design-section 15, doc 44, i18n 6, layout 1, module 36, npm-script 31, page 12, research-section 523, rule 11, script 210, skill 1, spec-section 26, starlight-component 6, style 10, symbol 417, template 2, token 12.
+- Edges: defines 417, imports 60, mentions 1317, overrides 6, references 33, runs 18, specified-by 4, uses 675, uses-token 44, validated-by 5.
 
 ## God nodes (highest degree)
 
 | # | Node | Type | Degree | Location |
 |---|---|---|---|---|
-| 1 | `src/components/content/Solution.astro` | component | 222 | src/components/content/Solution.astro:1 |
-| 2 | `src/components/content/Exercise.astro` | component | 221 | src/components/content/Exercise.astro:1 |
+| 1 | `src/components/content/Solution.astro` | component | 223 | src/components/content/Solution.astro:1 |
+| 2 | `src/components/content/Exercise.astro` | component | 222 | src/components/content/Exercise.astro:1 |
 | 3 | `D41` Lesson step-by-step figures | decision | 111 | SPEC.md:68 |
-| 4 | `src/components/content/OpenInColab.astro` | component | 92 | src/components/content/OpenInColab.astro:1 |
+| 4 | `src/components/content/OpenInColab.astro` | component | 93 | src/components/content/OpenInColab.astro:1 |
 | 5 | `.claude/HANDOFF.md` | doc | 85 | .claude/HANDOFF.md:1 |
 | 6 | `src/components/content/RunSQL.astro` | component | 74 | src/components/content/RunSQL.astro:1 |
 | 7 | `src/components/content/Term.astro` | component | 72 | src/components/content/Term.astro:1 |
@@ -33,7 +33,7 @@ Lookup: `node scripts/kb.mjs query <terms>` | `path <a> <b>` | `explain <id>`. I
 
 Label propagation; each community is named by its top-degree node.
 
-- **C1 Solution** (229): src/components/content/Solution.astro; src/components/content/Exercise.astro; src/components/content/OpenInColab.astro; src/components/content/RunSQL.astro; src/components/content/Term.astro; src/content/docs/core/designing-a-star-schema.mdx
+- **C1 Solution** (230): src/components/content/Solution.astro; src/components/content/Exercise.astro; src/components/content/OpenInColab.astro; src/components/content/RunSQL.astro; src/components/content/Term.astro; src/content/docs/core/designing-a-star-schema.mdx
 - **C2 HANDOFF.md** (33): .claude/HANDOFF.md; agent:LESSON-STANDARD LESSON-STANDARD; D44 Stage cheatsheets; a math block i…; D55 Track shape; S5.1 Lesson (`src/content/docs/{stage}…; D32 Four career branches
 - **C3 career-route.ts** (24): src/lib/career-route.ts; src/lib/career-route.ts#AE_BACK; src/lib/career-route.ts#AE_DA; src/lib/career-route.ts#AE_DBT; src/lib/career-route.ts#AE_SETUP; src/lib/career-route.ts#AeRoute
 - **C4 README.md** (21): design/README.md; src/styles/tokens.css; S10 Design & motion; D51 Math in lessons; D9 Theme; src/styles/sql-runner.css

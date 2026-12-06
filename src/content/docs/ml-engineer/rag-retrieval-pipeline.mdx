@@ -6,17 +6,18 @@ description: 'Build a small retrieval-augmented system: chunk documents, embed t
 stage: ml-engineer
 order: 90
 level: advanced
-duration: 60
+duration: 90
 objectives:
   - Chunk documents and explain the size trade-off
   - Embed chunks and run a similarity search
   - Pass retrieved text to a model and return an answer with citations
   - Make the system abstain when nothing relevant is found
+  - Filter chunks by metadata, re-embed only the chunks whose text changed, and keep a document a reader may not see out of retrieval
 prerequisites:
   - ml-engineer-text-embeddings-and-transformers
   - ml-engineer-llm-apis-and-structured-output
 notebook: notebooks/ml-engineer/ml-engineer-rag-retrieval-pipeline.ipynb
-reviewed: 2026-11-30
+reviewed: 2026-12-05
 sources:
   - title: Lewis et al., Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks (arXiv, accessed 2026-11-25)
     url: https://arxiv.org/abs/2005.11401
@@ -24,6 +25,10 @@ sources:
     url: https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2
   - title: 'OWASP Gen AI Security Project: LLM01:2025 Prompt Injection (accessed 2026-11-25)'
     url: https://genai.owasp.org/llmrisk/llm01-prompt-injection/
+  - title: 'OWASP Gen AI Security Project: LLM08:2025 Vector and Embedding Weaknesses (accessed 2026-12-05)'
+    url: https://genai.owasp.org/llmrisk/llm082025-vector-and-embedding-weaknesses/
+  - title: 'Python documentation: hashlib, secure hashes and message digests (accessed 2026-12-05)'
+    url: https://docs.python.org/3/library/hashlib.html
 status: published
 ---
 
@@ -78,7 +83,7 @@ Retrieval-augmented generation finds the few paragraphs that match a question, g
 
 ## Learn by doing
 
-About 60 minutes, 4 new ideas: chunk size, search, an answer with citations, a refusal. The setup cells read eight published lessons of the SQL stage from the release tag `v1.0.0` (the corpus of lesson MLE7: 220 paragraphs), loaded the encoder `all-MiniLM-L6-v2` and the model `granite-4.0-1b` with its `chat` function, and listed 16 questions and 8 traps. Each question holds the lesson that answers it, phrases of the paragraph that holds the answer (a chunk with one of them has the answer) and patterns that a correct answer must match. A helper `make_chunks` joins whole paragraphs into chunks, and `hits` counts the questions whose answer phrase is among the top `k` chunks. The cell of unit 3 asks the model 8 questions: about 3 minutes on two CPU threads (not timed on Colab).
+About 90 minutes, 7 new ideas: chunk size, search, an answer with citations, a refusal, a filter on metadata, a re-index by content hash, an access rule. The setup cells read eight published lessons of the SQL stage from the release tag `v1.0.0` (the corpus of lesson MLE7: 220 paragraphs), loaded the encoder `all-MiniLM-L6-v2` and the model `granite-4.0-1b` with its `chat` function, and listed 16 questions and 8 traps. Each question holds the lesson that answers it, phrases of the paragraph that holds the answer (a chunk with one of them has the answer) and patterns that a correct answer must match. A helper `make_chunks` joins whole paragraphs into chunks, and `hits` counts the questions whose answer phrase is among the top `k` chunks. The cell of unit 3 asks the model 8 questions: about 3 minutes on two CPU threads (not timed on Colab). Unit 5 also reads the same eight lessons as they are in the repository at the commit of 2026-12-05 and one draft lesson, and its last cell asks the model for one answer: about 30 seconds on the same threads.
 
 <OpenInColab />
 
@@ -267,6 +272,138 @@ print(sum(score < THRESHOLD for score, _, _ in best_trap), "of", len(best_trap),
 
 *Why:* The threshold is 0.40, from a lowest cosine of 0.409 among the real questions (the highest is 0.724). Seven of the 8 traps score below it and are refused with no call to the model, the four far from SQL and three of the four that use SQL words. The one that gets through is *What is a self join?* at 0.437: it uses the words of the join lessons, and no lesson of the eight is about self joins. A cosine cannot tell a question about a missing topic from a question about a present one when they share words. Lesson MLE10 scores refusals, but its traps never reach the model, so a trap that passes the threshold stays untested here.
 
+### 5. Filters, fresh chunks and who may read what
+
+**Idea.** A chunk can carry facts about its source, its *metadata*. Here each chunk carries the front matter of its lesson: the `stage`, the `status` (`published` or `draft`) and the `reviewed` date. A *filter* scores only the chunks whose metadata pass a test, before the best `k` are taken. Filtering after the search is different: it keeps the allowed chunks among the best `k` of all, and can keep none.
+
+The setup cell of this unit reads the front matter of the lessons, with `front`. It also reads the same eight lessons as they are in the repository today, at the commit of 2026-12-05 (`804eae5`), and one lesson of the ML Engineer stage that was still a draft at that commit, *Recommending items*. `make_chunks` now takes the corpus and the lessons as optional arguments, so that the same function cuts today's text.
+
+**Try it:** restrict the search to the lesson `ctes` for a question that the lesson `null-handling` answers, and compare the two ways of filtering.
+
+```python
+FRONT = {slug: front(read_lesson(slug)) for slug in LESSONS}                  # the front matter of the eight lessons at v1.0.0
+CARDS = [{"slug": slug, "section": head, "stage": FRONT[slug]["stage"], "status": FRONT[slug]["status"], "reviewed": FRONT[slug]["reviewed"]} for slug, head, _ in CHUNKS]
+print(CARDS[0])
+
+
+def search_in(question, vectors, allowed=None, k=3):
+    """The k best chunks as (cosine, number). A chunk that is not allowed is not scored at all."""
+    scores = vectors @ emb.encode([question])[0]
+    if allowed is not None:
+        scores = np.where(allowed, scores, -np.inf)
+    return [(round(float(scores[i]), 3), int(i)) for i in np.argsort(-scores)[:k] if scores[i] > -np.inf]
+
+
+question = DEV[1][0]                                                          # a question that the lesson null-handling answers
+only_ctes = np.array([card["slug"] == "ctes" for card in CARDS])
+after = [(score, i) for score, i in search(question, 3) if only_ctes[i]]      # search first, then keep the allowed ones of the top 3
+before = search_in(question, VECTORS, only_ctes)                              # filter first: only the allowed chunks are scored
+print(int(only_ctes.sum()), len(CARDS), len(after), len(before), before[0][0], before[0][0] < THRESHOLD, CHUNKS[before[0][1]][1])
+```
+
+**Predict:** How many chunks does each way return, and is the best allowed chunk good enough to answer at the threshold of unit 4?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+{'slug': 'null-handling', 'section': '', 'stage': 'sql', 'status': 'published', 'reviewed': '2026-11-19'}
+8 80 0 3 0.184 True 2. Check each step
+```
+
+</details>
+
+*Why:* The first line is the card of the first chunk. The second line has the chunks of `ctes` (8 of the 80), the chunks kept by the search first (0), the chunks returned by the filter first (3), the cosine of the best of them (0.184), whether that is under the threshold (yes) and the section it comes from. The three best chunks for this question all belong to other lessons, so filtering after the search leaves nothing. Scoring only the 8 chunks of `ctes` always returns 3, but the best scores 0.184, far under 0.40, so the pipeline still refuses. A filter narrows where to look; it does not make a poor chunk a good one, and the threshold still decides. A test on `stage` or `reviewed` goes in the same place as the test on the lesson.
+
+**Idea.** Embedding takes time, and most text does not change between two builds of an index. A *content hash* is a short fingerprint of a text. SHA-256, one of the secure hash algorithms that Python's `hashlib` includes, turns any text into 64 hexadecimal characters: the same text gives the same fingerprint, and a changed text gives another. Keep a store from the fingerprint of a chunk's text to its vector, and when you build the index again, embed only the chunks whose fingerprint is not in the store.
+
+**Try it:** build the store from the index of `v1.0.0`, cut today's text of the same eight lessons into chunks of 120 words, and embed only what is new. Compare with embedding everything again.
+
+```python
+STORE = {sha(chunk[2]): vector for chunk, vector in zip(CHUNKS, VECTORS)}    # the index as built at v1.0.0: the SHA-256 of a chunk's text -> its vector
+
+
+def sync(chunks, store):
+    """The vectors of the chunks. A text whose SHA-256 is in the store is not embedded again. Returns the vectors and how many texts were embedded."""
+    todo = {sha(text): text for _, _, text in chunks if sha(text) not in store}
+    if todo:
+        store.update(zip(todo, emb.encode(list(todo.values()))))
+    return np.stack([store[sha(text)] for _, _, text in chunks]), len(todo)
+
+
+NOW8 = make_chunks(120, CORPUS_NOW, LESSONS)
+start = time.perf_counter()
+vectors_now, embedded = sync(NOW8, STORE)
+seconds_sync = time.perf_counter() - start
+start = time.perf_counter()
+full = emb.encode([chunk[2] for chunk in NOW8])                               # the other way: embed every chunk again
+seconds_full = time.perf_counter() - start
+old_paragraphs = {sha(text) for slug in LESSONS for _, text in CORPUS[slug]}
+changed = sum(sha(text) not in old_paragraphs for slug in LESSONS for _, text in CORPUS_NOW[slug])
+print(len(NOW8), embedded, round(seconds_sync, 1), round(seconds_full, 1), float(np.abs(vectors_now - full).max()))
+print(sum(len(CORPUS_NOW[slug]) for slug in LESSONS), changed, hits(NOW8, vectors_now), hits(NOW8, full))
+```
+
+**Predict:** How many of today's chunks are embedded, and are the vectors the same as after embedding all of them? How many paragraphs have changed since `v1.0.0`?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+80 4 0.1 1.9 1.341104507446289e-07
+220 2 12 12
+```
+
+</details>
+
+*Why:* The first line has today's chunks (80), the chunks that were embedded (4), the seconds for that and for embedding all 80 again, and the largest difference between a stored and a fresh number. The second line has today's paragraphs (220), the paragraphs whose text is not in the old corpus (2) and the questions answered by the top 3 chunks with each set of vectors (12 and 12). Only 4 chunks were new: the store held the other 76, and the sync took 0.1 seconds against 1.9. The vectors differ by at most 1.3e-07, and the search finds the same 12 answers. Two paragraphs changed (the introduction of `null-handling` and one paragraph of `window-functions`) and 4 chunks were embedded, because a chunk is a run of whole paragraphs cut at 120 words: the chunk with the edited introduction changed, and in `window-functions` three chunks in a row changed, the one with the edited paragraph and the two after it, whose cut moved with it. The fingerprint decides for each chunk, so no code has to follow the shift. A hash says that a text is the same, not that it is right: it saves seconds only when the text does not change.
+
+**Idea.** Not every reader may read every chunk. A *role* lists the statuses it may read: here a `learner` reads `published` lessons, and an `author` reads `draft` lessons as well. The OWASP page on vector and embedding weaknesses lists, among its preventions, fine-grained access controls and permission-aware vector stores, with logical partitioning of the data between groups of users. So the rule is applied first: a chunk the role may not read is not scored, and is never put in the prompt. A sentence in the prompt that says "do not mention drafts" is not access control, because the model has already read the text.
+
+**Try it:** add the draft lesson to the index (its chunks are the only new texts), then ask a question that only that lesson answers, once as a learner and once as an author.
+
+```python
+CHUNKS9 = make_chunks(120, CORPUS_NOW, list(PATHS))                           # the eight lessons, then the draft one
+VECTORS9, embedded = sync(CHUNKS9, STORE)                                     # only the draft's chunks are new
+CARDS9 = [{"slug": slug, "status": META[slug]["status"]} for slug, _, _ in CHUNKS9]
+ROLES = {"learner": {"published"}, "author": {"published", "draft"}}
+
+
+def respond(question, role, k=3):
+    """Search the chunks the role may read, refuse below the threshold, otherwise ask the model with only those chunks."""
+    allowed = np.array([card["status"] in ROLES[role] for card in CARDS9])    # the access rule is applied before any chunk is scored or shown
+    found = search_in(question, VECTORS9, allowed, k)
+    if found[0][0] < THRESHOLD:
+        return {"role": role, "readable": int(allowed.sum()), "best": found[0][0], "abstained": True, "cited": []}
+    sources = "\n".join(f"[{n}] {CHUNKS9[i][2]}" for n, (score, i) in enumerate(found, start=1))
+    reply = chat([{"role": "system", "content": SYSTEM}, {"role": "user", "content": f"Sources:\n{sources}\n\nQuestion: {question}"}], max_new_tokens=100)
+    parsed = Cited.model_validate_json(reply["text"])
+    cited = [(CARDS9[found[n - 1][1]]["slug"], CARDS9[found[n - 1][1]]["status"]) for n in parsed.sources if 1 <= n <= len(found)]
+    return {"role": role, "readable": int(allowed.sum()), "best": found[0][0], "abstained": False, "cited": cited, "answer": parsed.answer}
+
+
+ASKED = "How do I recommend items that are often bought together?"
+print(len(CHUNKS9), embedded, sum(card["status"] == "draft" for card in CARDS9))
+for role in ROLES:
+    result = respond(ASKED, role)
+    print(role, result["readable"], result["best"], result["abstained"], result["cited"])
+```
+
+**Predict:** Which of the two roles gets an answer, which lessons does it cite, and does the model read the text of the draft in the other case?
+
+<details>
+<summary>Reveal the result</summary>
+
+```text
+116 36 36
+learner 80 0.354 True []
+author 116 0.525 False [('recommending-items', 'draft'), ('recommending-items', 'draft')]
+```
+
+</details>
+
+*Why:* The first line has the chunks of the index (116), the texts embedded (36) and the chunks of the draft (36): the 80 chunks of the eight lessons were already in the store, so only the draft's were embedded. Each later line has the role, the chunks it may read, the best cosine among them, whether the system abstained, and the lessons its answer cites. The learner may read 80 chunks, the best scores 0.354, under 0.40, so the system abstains: the model is not called and nothing of the draft is shown. The author may read all 116 chunks, the best scores 0.525, the model answers, and both cited sources are chunks of the draft. The best chunk of the whole index is the draft's, so without the rule the learner would have been answered from it: the filter kept it out, not the threshold. One question and one threshold show that the rule does what it says; they do not show that no draft text can reach a learner by another road, such as a published lesson that quotes it.
+
 <Aside type="tip" title="Remember">
 
 - Chunk size is a trade: small chunks split answers, large chunks are cut by the encoder and cost many tokens; measure it on questions with known answers.
@@ -274,6 +411,9 @@ print(sum(score < THRESHOLD for score, _, _ in best_trap), "of", len(best_trap),
 - The retrieved text is outside input: tell the model to use only the sources, and validate the JSON and the citations in code.
 - A refusal threshold is chosen on real questions first, and a trap that uses the corpus's words can still pass it. New real questions can fall below it too: at 0.40, lesson MLE10 refuses 4 of its 16.
 - A cosine search can miss a question built on an exact code or name; lesson [*Embeddings and semantic search in depth*](/ml-engineer/embeddings-and-semantic-search-in-depth/#4-hybrid-search-a-word-ranking-beside-the-meaning-ranking) (MLE25) measures a ranking by words fused with it.
+- A filter on metadata goes before the scoring, not after the top `k`: after it, the best chunks can all be the wrong ones and nothing is left. It narrows where to look; the threshold still decides.
+- A SHA-256 of each chunk's text says which chunks to embed again. A small edit can still change several chunks, because the cuts after it move.
+- Access control is applied before a chunk is scored or shown. A line in the prompt that says not to mention something is not access control.
 
 **Common trap:** the biggest chunks hold the most text, so they find the most answers. Here they found fewer than the middle size, at 3.6 times the tokens.
 
@@ -411,7 +551,7 @@ The answer is 6. All 8 answers cite numbers that exist, which is what the flawed
 
 </Exercise>
 
-**Can you do it?** *I can cut documents into chunks and show how the size changes what a search finds and costs, run a cosine search, get an answer with checked citations from a model, and make the system refuse when the best chunk is a poor match.*
+**Can you do it?** *I can cut documents into chunks and show how the size changes what a search finds and costs, run a cosine search, get an answer with checked citations from a model, make the system refuse when the best chunk is a poor match, filter chunks by a field of their source, embed again only the chunks whose text changed, and keep the chunks a reader may not see out of the search.*
 Test: Exercise ml-engineer-rag-retrieval-pipeline-2, done from the notebook without opening the hints.
 
 The pattern to remember: **chunk, embed, search, answer only from the sources, check the citations, refuse below a threshold.** The next lesson, *Evaluating LLM and RAG systems* (MLE10), measures how well this system does all of that.
