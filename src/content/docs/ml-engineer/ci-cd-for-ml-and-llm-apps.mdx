@@ -1,0 +1,726 @@
+---
+id: ml-engineer-ci-cd-for-ml-and-llm-apps
+title: 'CI/CD for ML and LLM apps: gates, prompt versions and rollouts'
+short_title: CI/CD for ML and LLM
+description: Make a pull request run the tests and a floor on the golden questions, keep a prompt as versions behind aliases, and roll a new one out in steps with a written way back.
+stage: ml-engineer
+order: 145
+level: advanced
+duration: 90
+objectives:
+  - Run the tests and a floor on the golden questions on every pull request, and make both checks required before a merge
+  - Set a floor on development questions and apply it to golden questions, and read a pass as "not broken", not as "better"
+  - Keep an instruction as numbered versions behind the aliases champion and candidate, and read the one an alias names now
+  - Write a rollback trigger in numbers, shadow a candidate, send a fixed share of requests to it, and move an alias back
+prerequisites:
+  - ml-engineer-monitoring-drift-and-retraining
+  - ml-engineer-experiment-tracking-and-reproducibility
+  - ml-engineer-llm-and-rag-evaluation
+  - core-git-branches-and-pull-requests
+datasets:
+  - app-events
+reviewed: 2026-12-06
+sources:
+  - title: 'GitHub Docs: GitHub-hosted runners (accessed 2026-12-05)'
+    url: https://docs.github.com/en/actions/reference/runners/github-hosted-runners
+  - title: 'GitHub Docs: About protected branches, required status checks (accessed 2026-12-05)'
+    url: https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches
+  - title: 'GitHub Docs: Events that trigger workflows (accessed 2026-12-05)'
+    url: https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows
+  - title: 'GitHub Docs: Workflow syntax for GitHub Actions (accessed 2026-12-05)'
+    url: https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax
+  - title: 'uv documentation: Using uv in GitHub Actions (accessed 2026-12-05)'
+    url: https://docs.astral.sh/uv/guides/integration/github/
+  - title: 'Google SRE Workbook, chapter 16: Canarying Releases (accessed 2026-12-05)'
+    url: https://sre.google/workbook/canarying-releases/
+  - title: 'Microsoft Learn: Perform safe rollout of new deployments for real-time inference, mirrored traffic (accessed 2026-12-06)'
+    url: https://learn.microsoft.com/en-us/azure/machine-learning/how-to-safely-rollout-online-endpoints
+  - title: 'MLflow documentation: Prompt Registry (accessed 2026-12-05)'
+    url: https://mlflow.org/docs/latest/genai/prompt-registry/
+status: draft
+---
+
+TODO(owner): Draft written by the team (D24); the owner edits and approves. The lesson is new in the ML Engineer upgrade plan (MLE14b). It works in `ml-starter` on the side branch `plus` (tags `mle-14b-start` and `mle-14b-done`, built by `make_history.py` from `mle-14-plus-done`, so the branch must be pushed with `main` or the tags are not fetched). What ran, on a Linux machine with a CPU and no GPU, two threads for the model: the three gate commands, the registry commands, the shadow, the canary count, the promotion and the rollback demo, the three exercises (starters and solutions), `pytest` of the quality gate and of the rollout tests, and a parse of the workflow with PyYAML 6.0.4 (Python 3.13.18, uv 0.11.32, MLflow 3.18.0, PyTorch 2.15.0 CPU build, transformers 5.24.1, sentence-transformers 6.3.0, `ibm-granite/granite-4.0-350m` at revision `bd8a1497065c0d6ba1ef19af6b0d2b14bacf71c2`). A sync without the `llm` group and `pytest` on that environment passed, with no torch installed. Not run: GitHub Actions itself (the workflow was parsed and its commands were run by hand, never on a runner; the two action pins are the ones of DE14, and the uv page now shows `setup-uv` v10.4.0, a newer release), branch protection settings, how long the golden job takes on a runner with the models downloaded, and anything about GitHub minutes for private repositories. Choices for you: the model is `granite-4.0-350m` so that a gate runs on a CPU in minutes, but the D62 amendment names it only for MLE24 and MLE26; it is weak (3 of the 16 development questions, 5 of the 16 golden ones), so the lesson shows a mechanism and not a good answerer, and `granite-4.0-1b` was not run. While the lesson was being written the golden questions were run once on the live prompt before the floor was fixed; the lesson itself runs the development questions first and claims only that order. The MLflow pages are the `latest` docs, written for a release that may be newer than 3.18.0, and the cache of 60 seconds for an alias is from that page (the lesson sets the cache to 0 and does not test the 60). The workflow has no `paths:` filter by decision (a skipped workflow leaves a required check pending, per the GitHub syntax page). `prompts/version1.txt` is a file name made up for this lesson. The Microsoft Learn page is about Azure and is used only for the word *shadow*.
+
+## The question
+
+The answerer of [*A retrieval pipeline: chunk, embed, search, answer with citations*](/ml-engineer/rag-retrieval-pipeline/) (MLE9) and [*Evaluating LLM and RAG systems*](/ml-engineer/llm-and-rag-evaluation/) (MLE10) is live. A teammate proposes a change to its instruction, the text that tells the model how to answer. The live text, and two ways to change it:
+
+> Answer the question using only the numbered sources. Reply with JSON only, like `{"answer": "one or two sentences", "sources": [1]}`, where sources lists the numbers of the sources you used. If the sources do not contain the answer, reply `{"answer": null, "sources": []}`.
+
+| edit | what it does to the text |
+|---|---|
+| a friendlier voice | replaces the whole text with: "You are a helpful tutor. Please answer the student's question clearly, using the numbered sources, and say which sources you used." |
+| a shorter text | drops the last sentence, the one about sources that do not contain the answer |
+
+*How does a change like either of these reach the people who ask, without making the answers worse?* Nobody has to guess: each step in the way has a number that was written down first.
+
+<Aside type="note" title="You already know this">
+
+**Match.** [*Git: branches, pull requests and review*](/core/git-branches-and-pull-requests/) (C30) proposed a change on a branch for others to read before it joined the main branch. A check run by a machine is a second reviewer that never skips the boring part.
+
+**Diverge.** A reviewer reads the change. A check only runs what it was given, so it can pass a change that is wrong; and for an instruction to a language model, "wrong" is a number of golden questions, not a failing line.
+
+</Aside>
+
+## Warm-up
+
+Try each one from memory, then open the answer. Forgot? Follow the link back to that part of the lesson: looking back is part of the review.
+
+1. In [*Evaluating LLM and RAG systems*](/ml-engineer/llm-and-rag-evaluation/#1-a-golden-set-and-three-checks) (MLE10), write down the names of the three yes-or-no checks that each answer gets.
+
+   <details>
+   <summary>answer</summary>
+
+   *Retrieved* (a chunk with the phrase was among the chunks given to the model), *matches* (the answer fits the patterns) and *cites* (a source the answer cites holds the phrase).
+
+   </details>
+
+2. In [*Tracking experiments and making runs reproducible*](/ml-engineer/experiment-tracking-and-reproducibility/#2-compare-then-register) (MLE3), what does an alias such as `champion` point at, and what string asks the registry for the version it names?
+
+   <details>
+   <summary>answer</summary>
+
+   It points at one version of a registered model. The MLflow registry page gives `models:/MyModel@champion` as the string.
+
+   </details>
+
+## The big idea
+
+A change reaches users through a chain of checks, each with a number written down before the change is tried: tests and a floor on the pull request, a shadow, a small share, then everyone, with a way back at every step.
+
+## Learn by doing
+
+About 90 minutes, 3 new ideas: two gates on the pull request, a prompt as numbered versions behind aliases, and a rollout in steps with a written trigger. The lesson works in the starter repository `ml-starter`, as [*Monitoring, drift and retraining*](/ml-engineer/monitoring-drift-and-retraining/) (MLE14a) did. It starts from the state after unit 5 of MLE14a, where the `llm` dependency group is installed and `answerer.py`, `golden.py` and `tracing.py` are in place; `git checkout mle-14b-start` catches you up, a checkpoint explained in [MLE2](/ml-engineer/validating-model-data/#learn-by-doing). The commands run in its folder. The model is `ibm-granite/granite-4.0-350m` on the CPU, so the commands that ask it questions take a minute or more, and they print progress lines while the models load that this page leaves out.
+
+### 1. Two gates on the pull request
+
+**Idea.** *Continuous integration* (CI) is a machine that runs the project's checks on every change, as [*CI for dbt: checks on every pull request*](/data-engineer/ci-and-deployment-for-dbt/) (DE14) showed for a data project. A *workflow* is a YAML file in `.github/workflows` that an event starts, here `pull_request`; a *job* is a list of steps on a fresh machine. A step stops the job when its command ends with a status other than 0: the GitHub syntax page says a `run` step on Linux uses `bash -e`. A *required status check* is a job that must pass before a pull request can merge: the protected-branches page says required checks need a status of successful, skipped or neutral, and that job names must be unique across workflows. This workflow has two jobs. The first runs the tests, among them the AUC gate of MLE14a. The second answers the golden questions of MLE10 with the proposed instruction and fails when too few pass.
+
+Fetch the workflow and the gate script and commit them.
+
+```bash
+mkdir -p .github/workflows prompts
+git show mle-14b-done:.github/workflows/eval-gate.yml > .github/workflows/eval-gate.yml
+git show mle-14b-done:scripts/golden_gate.py > scripts/golden_gate.py
+```
+
+```yaml
+name: Eval gate
+
+# Two jobs, two required checks. Both must pass before any pull request can merge.
+# There is no `paths:` filter on purpose: a workflow skipped by a path filter leaves its checks "Pending", and a required check that stays pending blocks the pull request.
+on:
+  pull_request:
+
+jobs:
+  tests:
+    name: tests and AUC gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: "0.11.32"
+          enable-cache: true
+      - name: Install the project
+        run: uv sync --locked
+      - name: Run the tests, the AUC gate of lesson MLE14a among them
+        run: uv run pytest -q
+
+  golden:
+    name: golden questions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: "0.11.32"
+          enable-cache: true
+      - name: Install the project and the language-model group
+        run: uv sync --locked --group llm
+      - name: Answer the golden questions with the proposed prompt
+        run: uv run python scripts/golden_gate.py prompts/answerer.txt
+```
+
+Each action is pinned to one full commit id, with its release in a comment, and `uv` has an exact version. There is no `paths:` filter, on purpose: the syntax page says a workflow skipped by a path filter leaves its checks "Pending", and a pull request that requires them is blocked. The first job needs no language model, because the tests of the model's steps use stubs; a sync without the `llm` group installs no `torch`. Run the checks of job 1 here, the same commands, and read the workflow as data.
+
+```bash
+uv run pytest -q tests/test_quality_gate.py
+uv run python -c "import yaml; doc = yaml.safe_load(open('.github/workflows/eval-gate.yml')); print([(name, job['name']) for name, job in doc['jobs'].items()])"
+```
+
+```console
+$ uv run pytest -q tests/test_quality_gate.py
+.                                                                        [100%]
+1 passed in 1.09s
+$ uv run python -c "import yaml; doc = yaml.safe_load(open('.github/workflows/eval-gate.yml')); print([(name, job['name']) for name, job in doc['jobs'].items()])"
+[('tests', 'tests and AUC gate'), ('golden', 'golden questions')]
+```
+
+The two names in the second line are the names of the two checks that a branch rule would require. Now job 2. A gate needs a floor, and the floor must not come from the questions it gates with. The script keeps the floor in one line, with the date and the count it came from.
+
+```python
+# The floor is set once, on the 16 development questions, with the prompt that is live, and written here with the date and the count it came from.
+# The golden questions then only say yes or no. A floor that is moved to let a change through is no longer a floor.
+FLOOR = 3  # 2026-12-05: the live prompt (version 1) passed 3 of the 16 development questions
+```
+
+The exit code is all CI reads.
+
+```python
+    count = sum(ok)
+    if arguments.dev:
+        print(f"{count} of {len(items)} development questions pass")
+        return 0
+    print(f"{count} of {len(items)} golden questions pass; the floor is {FLOOR}")
+    return 0 if count >= FLOOR else 1
+```
+
+**Try it:** save the live instruction in a file and answer the 16 development questions with it. This takes about a minute and a half.
+
+```bash
+uv run python -c "from ml_starter.answerer import PROMPT_V1; print(PROMPT_V1)" > prompts/version1.txt
+uv run --group llm python scripts/golden_gate.py prompts/version1.txt --dev
+```
+
+**Predict:** How many of the 16 development questions does the live instruction pass all three checks on, and how does that count compare with the `FLOOR` of the script?
+
+<details>
+<summary>Reveal the result</summary>
+
+```console
+$ uv run --group llm python scripts/golden_gate.py prompts/version1.txt --dev
+FAIL  Why does WHERE customer_id = NULL never return a row?
+pass  Which function replaces a missing value with a default?
+FAIL  What is the difference between WHERE and HAVING?
+FAIL  How many orders does store 2 have in all?
+FAIL  What happens to a row that has no partner in an inner join?
+FAIL  If a key repeats on both sides, how many rows does a join return?
+FAIL  How do I find customers who never placed an order?
+FAIL  Why did my LEFT JOIN lose the unmatched rows after I added a WHERE on the right table?
+FAIL  How can I add a total beside every row without losing rows?
+FAIL  Can I filter on the result of a window function in WHERE?
+FAIL  What is a CTE?
+pass  Does a CTE stay in the database after the query ends?
+FAIL  How do I get the first day of the month of a timestamp?
+FAIL  Why does BETWEEN miss orders placed on the last day of a month?
+FAIL  What does CASE return when no WHEN is true and there is no ELSE?
+pass  Which WHEN wins when two tests are both true?
+3 of 16 development questions pass
+```
+
+</details>
+
+*Why:* 3 of 16, and the script's floor is 3: the floor says "no worse than what is live now", as measured on questions that the gate never uses. The small model fails most of them, so the floor is low; the gate is no better than the model under it. Now ask the golden questions, which choose nothing, with the live instruction.
+
+```bash
+uv run --group llm python scripts/golden_gate.py prompts/version1.txt; echo "exit status $?"
+```
+
+```console
+$ uv run --group llm python scripts/golden_gate.py prompts/version1.txt; echo "exit status $?"
+FAIL  Why does a NOT IN list that holds a NULL return no rows?
+pass  Do aggregate functions such as AVG count missing values?
+pass  In which order does SQL work through the clauses of a query?
+pass  What does every group become after GROUP BY?
+FAIL  What does the ON condition of a join name?
+FAIL  Is JOIN on its own the same as INNER JOIN?
+FAIL  What goes in the right table's columns when a row of a LEFT JOIN finds no match?
+FAIL  What does a RIGHT JOIN keep that an inner join drops?
+pass  What does PARTITION BY do inside OVER?
+FAIL  Which rows does the default frame cover when OVER has an ORDER BY?
+FAIL  How do you add a second step after the first step of a CTE?
+FAIL  How do you debug one step of a chain of CTEs?
+pass  Does date_trunc round to the nearest month?
+FAIL  What does the isodow function return?
+FAIL  Which test should come first in a CASE when two tests overlap?
+FAIL  What does the ELSE branch of a CASE give?
+5 of 16 golden questions pass; the floor is 3
+exit status 0
+```
+
+Now try the first edit of the table, the friendlier voice, as the file a pull request would propose, and print only the last line and the exit status.
+
+```bash
+printf '%s\n' "You are a helpful tutor. Please answer the student's question clearly, using the numbered sources, and say which sources you used." > prompts/answerer.txt
+uv run --group llm python scripts/golden_gate.py prompts/answerer.txt | tail -1; echo "exit status ${PIPESTATUS[0]}"
+```
+
+**Predict:** Does the friendlier voice pass the gate, and what exit status does CI see?
+
+<details>
+<summary>Reveal the result</summary>
+
+```console
+$ uv run --group llm python scripts/golden_gate.py prompts/answerer.txt | tail -1; echo "exit status ${PIPESTATUS[0]}"
+0 of 16 golden questions pass; the floor is 3
+exit status 1
+```
+
+</details>
+
+*Why:* no answer passed, so the job ends with status 1 and the pull request cannot merge. The new text no longer asks for the JSON that the `check` step of the answerer reads, which is where to look first. Now the second edit, the shorter text, which is the file at `mle-14b-done`.
+
+```bash
+git show mle-14b-done:prompts/answerer.txt > prompts/answerer.txt
+uv run --group llm python scripts/golden_gate.py prompts/answerer.txt | tail -1; echo "exit status ${PIPESTATUS[0]}"
+```
+
+```console
+$ uv run --group llm python scripts/golden_gate.py prompts/answerer.txt | tail -1; echo "exit status ${PIPESTATUS[0]}"
+3 of 16 golden questions pass; the floor is 3
+exit status 0
+```
+
+The shorter text passes, exactly at the floor, with 2 questions fewer than the live text's 5. The gate says this change is not broken, and nothing more. A gate with a floor is a test for a broken change, not a test for a better one; 16 questions are too few to call 5 against 3 a loss, and too few to call it a tie. That is why the rest of the lesson does not stop at the gate. Commit the files; opening a pull request with them on a repository of your own is optional, and so is the step of making the two checks required in a branch rule.
+
+### 2. A prompt as numbered versions behind aliases
+
+**Idea.** An instruction kept in a file changes when the code is deployed. The MLflow Prompt Registry page describes the alternative: each change to a prompt makes a new, numbered *version*, which cannot be edited afterwards, and an *alias* is a name that can be moved from one version to another. Here the live instruction gets the alias `champion` and the proposal gets `candidate`. The registry is the store of MLE3 (`mlflow.db`), which already holds the models; the prompts sit beside them.
+
+```bash
+git show mle-14b-done:src/ml_starter/prompts.py > src/ml_starter/prompts.py
+```
+
+Two functions put text in the registry and name a version.
+
+```python
+def register(text, message):
+    """Put the text in the registry as a new version of the prompt and return its number."""
+    open_registry()
+    return mlflow.genai.register_prompt(name=NAME, template=text, commit_message=message).version
+
+
+def set_alias(alias, version):
+    """Point an alias at a version. Several aliases may point at one version; an alias points at one."""
+    open_registry()
+    mlflow.genai.set_prompt_alias(NAME, alias=alias, version=int(version))
+```
+
+The third asks for the text an alias names. The page says an alias is cached for 60 seconds by default, because it may move, and that `cache_ttl_seconds=0` asks the registry every time; a service that must follow a move at once asks every time.
+
+```python
+def load(alias="champion"):
+    """The version number and the text the alias names now. A cache of 0 seconds means the registry is asked on every call."""
+    open_registry()
+    prompt = mlflow.genai.load_prompt(f"prompts:/{NAME}@{alias}", cache_ttl_seconds=0)
+    return int(prompt.version), prompt.template
+```
+
+**Try it:** register the live text as version 1 and the shorter text as version 2, name them, list the versions and ask for the two aliases.
+
+```bash
+uv run python -m ml_starter.prompts register prompts/version1.txt "first version, from lesson MLE10"
+uv run python -m ml_starter.prompts alias champion 1
+uv run python -m ml_starter.prompts register prompts/answerer.txt "drop the refusal sentence"
+uv run python -m ml_starter.prompts alias candidate 2
+uv run python -m ml_starter.prompts list
+uv run python -c "from ml_starter import prompts; print(prompts.load('champion')[0], prompts.load('candidate')[0])"
+```
+
+**Predict:** After these commands, which version does each alias name, and what would `@champion` name if you registered a version 3 and did nothing else?
+
+<details>
+<summary>Reveal the result</summary>
+
+```console
+$ uv run python -m ml_starter.prompts register prompts/version1.txt "first version, from lesson MLE10"
+Registered version 1
+$ uv run python -m ml_starter.prompts alias champion 1
+@champion now names version 1
+$ uv run python -m ml_starter.prompts register prompts/answerer.txt "drop the refusal sentence"
+Registered version 2
+$ uv run python -m ml_starter.prompts alias candidate 2
+@candidate now names version 2
+$ uv run python -m ml_starter.prompts list
+version 1  first version, from lesson MLE10  @champion
+version 2  drop the refusal sentence  @candidate
+$ uv run python -c "from ml_starter import prompts; print(prompts.load('champion')[0], prompts.load('candidate')[0])"
+1 2
+```
+
+</details>
+
+*Why:* `@champion` would still name version 1. Registering stores a text and gives it a number; only moving an alias changes what a request gets. That is the whole mechanism of a rollout and of a rollback: both are a move of an alias, and the old text is still there, numbered, to move back to.
+
+### 3. A rollout in steps, with the way back written first
+
+**Idea.** A *shadow* test answers real requests with the new version as well as the live one, and shows the new answers to nobody; the Microsoft Learn page on safe rollouts calls it mirrored traffic and says it gathers metrics and logs without affecting clients. A *canary* gives the change to a small part of the traffic, the canary, and keeps the rest, the control, on the old version; the Google SRE Workbook defines canarying as a partial and time-limited deployment of a change and its evaluation, and says the evaluation decides whether to proceed. Both need a *trigger*, a rule in numbers for taking the change back, written before the first request goes to it. Read the plan in the repository before anything runs.
+
+```bash
+git show mle-14b-done:docs/rollout_plan.md > docs/rollout_plan.md
+```
+
+```markdown
+# Rollout plan: a new prompt for the answerer
+
+**Trigger (written before the canary starts).** Move `@champion` back at once if, over at least 50 requests the candidate served, its share of
+answered requests (a valid reply that is not a refusal) is 10 points under the champion's in the same period, or its median latency is over 1.5 times the champion's.
+The golden questions are not a trigger here: they decide only whether a canary may start (the gate, a floor), and 16 questions are too few to tell two prompts apart.
+
+**Steps.** Gate on the pull request. Register the text as a new version. Shadow it on logged questions. Give `@candidate` 10 percent of the
+requests. Read the two numbers of the trigger after each batch. Raise the share to 50, then move `@champion` to the version.
+
+**Who.** The engineer who opened the pull request decides, and tells the team before the share goes up.
+
+**Roll back.** `uv run python -m ml_starter.prompts alias champion N`, where N is the version before. No restart and no deploy: the service asks the registry on every request.
+
+**Check.** The next answer reports the earlier `prompt_version`, and `uv run python -m ml_starter.prompts list` shows `@champion` on it.
+
+**Afterwards.** Write down which version failed, which check should have caught it, and how many requests it answered.
+```
+
+The shadow answers each question with both aliases. It is a short function, and the script that uses it prints the plan's two numbers for each alias.
+
+```python
+def shadow(answerer, questions):
+    """Answer each logged question with the champion and with the candidate, and return both results. Nobody is shown the candidate's."""
+    both = []
+    for question in questions:
+        row = {}
+        for alias in ("champion", "candidate"):
+            answerer.prompt = prompts.load(alias)[1]
+            started = time.perf_counter()
+            row[alias] = {**answerer.answer(question), "latency_ms": (time.perf_counter() - started) * 1000}
+        both.append(row)
+    return both
+```
+
+**Try it:** shadow the 16 development questions, which stand in for logged requests (this starter has no log of real questions). This takes about three minutes.
+
+```bash
+git show mle-14b-done:src/ml_starter/rollout.py > src/ml_starter/rollout.py
+git show mle-14b-done:scripts/shadow_compare.py > scripts/shadow_compare.py
+uv run --group llm python scripts/shadow_compare.py
+```
+
+**Predict:** Does either number of the trigger move the right way to fire it, for the candidate, on these 16 requests?
+
+<details>
+<summary>Reveal the result</summary>
+
+```console
+$ uv run --group llm python scripts/shadow_compare.py
+@champion (version 1): answered 38% of 16 requests, median latency 4246 ms
+@candidate (version 2): answered 44% of 16 requests, median latency 3294 ms
+the two aliases gave a different answer to 6 of 16 questions
+```
+
+</details>
+
+*Why:* neither fires: the candidate answered more of the requests (44% against 38%) and was faster (3,294 ms against 4,246 ms), on one run on a CPU. Two things are worth reading anyway. These are 16 requests and the plan acts only on at least 50, so this is a check that the two numbers can be measured, not a verdict. And "answered" counts a valid reply that is not a refusal: it does not check that the reply is right. A candidate that drops the sentence that lets the model refuse will answer more, and the golden questions of unit 1 show that more answers can be worse (3 passes against 5).
+
+The canary is a function of the request id: a hash of the id gives a number from 0 to 99, and the request goes to the candidate when that number is under the share. The same ids go to the same prompt on any machine, which a coin per request would not give.
+
+```python
+def bucket(request_id):
+    """A number from 0 to 99 that depends only on the request id."""
+    return int(hashlib.sha256(str(request_id).encode()).hexdigest(), 16) % 100
+
+
+def route(request_id, share):
+    """'candidate' for the requests whose bucket is under the share (in percent), 'champion' for the rest."""
+    return "candidate" if bucket(request_id) < share else "champion"
+```
+
+The service reads the alias on every request, so a move of the alias is the next answer's prompt.
+
+```python
+    def ask(self, request_id, question):
+        """One answer, and which alias and which prompt version produced it."""
+        alias = route(request_id, self.share)
+        version, text = prompts.load(alias)
+        self.answerer.prompt = text
+        return {**self.answerer.answer(question), "alias": alias, "prompt_version": version}
+```
+
+**Try it:** count how many of 1,000 logged request ids of the replay of MLE14a go to the candidate at three shares.
+
+```bash
+git show mle-14b-done:scripts/canary_count.py > scripts/canary_count.py
+uv run python scripts/canary_count.py
+```
+
+**Predict:** How many of the 1,000 requests go to the candidate at a share of 10 percent: exactly 100, or about 100? And is every request of the 5 percent share also in the 50 percent share?
+
+<details>
+<summary>Reveal the result</summary>
+
+```console
+$ uv run python scripts/canary_count.py
+1000 logged request ids, from 15663 to 16662
+share  5%: 65 requests go to the candidate, the first ids are ['15665', '15683', '15722', '15758', '15761']
+share 10%: 106 requests go to the candidate, the first ids are ['15665', '15683', '15698', '15710', '15716']
+share 50%: 499 requests go to the candidate, the first ids are ['15664', '15665', '15666', '15669', '15672']
+the 10% set is the same on a second ask: True
+every request of the 5% share is also in the 50% share: True
+```
+
+</details>
+
+*Why:* a hash splits about, not exactly: 106 at 10 percent, and 65 at 5 percent where 50 might be expected. The same ids are chosen on a second ask, and a larger share keeps every request the smaller share had, so a person who met the candidate at 5 percent still meets it at 50. A trigger that waits for 50 served requests needs a share high enough to reach 50 in the time you can wait.
+
+Now promote, and then go back. `@champion` moves to version 2, and a process that is already running answers with it; the demo then moves the alias back to version 1 and asks the same question again, in the same process.
+
+```bash
+git show mle-14b-done:scripts/rollback_demo.py > scripts/rollback_demo.py
+uv run python -m ml_starter.prompts alias champion 2
+uv run --group llm python scripts/rollback_demo.py 1
+uv run python -m ml_starter.prompts list
+```
+
+**Predict:** After `@champion` moves back to version 1 in the middle of the demo, does the running process need a restart before it answers with version 1?
+
+<details>
+<summary>Reveal the result</summary>
+
+```console
+$ uv run python -m ml_starter.prompts alias champion 2
+@champion now names version 2
+$ uv run --group llm python scripts/rollback_demo.py 1
+before: prompt version 2 answered None
+after moving @champion to version 1: prompt version 1 answered "PARTITION BY inside OVER does the following: it fences the rows into blocks (partitions) based on the specified store_id, and the function never looks outside the current row's block. This means that the function does not merge related rows and does not include ties in the result."
+$ uv run python -m ml_starter.prompts list
+version 1  first version, from lesson MLE10  @champion
+version 2  drop the refusal sentence  @candidate
+```
+
+</details>
+
+*Why:* no restart: the service asks the registry for the alias on every request, with the cache at 0 seconds. The plan's way back is one command and one `list` to check it, and the answer carries the `prompt_version` that produced it, so the check is a number. Version 2 answered `None` to the PARTITION BY question that version 1 answers. It is the same question that the gate of unit 1 passed for version 1 and failed for version 2, and no number of the plan reads it: the trigger counts replies, not right replies. Whatever the plan leaves unread is what the line "Afterwards" is for: write down which check should have caught the failure.
+
+<Aside type="tip" title="Remember">
+
+- A pull request can run the tests and a floor on the golden questions; a job that ends with status 1 stops the merge, and a required check makes that binding.
+- Set the floor on development questions, apply it to golden ones, write the date and the count next to it, and never move it to let a change through.
+- A pass at the floor says "not broken", not "better".
+- A prompt is a numbered version; an alias is the movable name that decides which version users get. Rolling out and rolling back are both a move of an alias.
+- Write the trigger in numbers before the first request goes to the candidate; shadow first, then a small share chosen by a hash of the request id.
+
+**Common trap:** reading a passed gate as an improvement: the shorter text passed with 3 of 16 where the live text had 5.
+
+</Aside>
+
+## Finish it
+
+<Exercise id="ml-engineer-ci-cd-for-ml-and-llm-apps-1">
+
+**Whose code does the workflow run?** Save the file below as `exercises/mle14b_ex1.py`. It reads the workflow as data and keeps the steps that use another project's action. Finish it: `actions` is the name of each action (the text of `uses` before the `@`), and `pinned` is `True` when every `uses` ends, after the `@`, in a full commit id of 40 characters made of 0 to 9 and a to f. Expected: it prints a list of the list of names and one true-or-false value.
+
+```python
+import re
+
+import yaml
+
+doc = yaml.safe_load(open(".github/workflows/eval-gate.yml"))  # given
+steps = [step for job in doc["jobs"].values() for step in job["steps"] if "uses" in step]  # given: the steps that use someone else's action
+actions = None  # replace None: the name of each action, the text of `uses` before the @
+pinned = None  # replace None: True when every `uses` ends in a full commit id, 40 characters of 0 to 9 and a to f, after the @
+answer_1 = [actions, pinned]
+print(answer_1)
+```
+
+<details>
+<summary>Hint</summary>
+
+`step["uses"].split("@")` gives the name and the reference. `re.fullmatch(r"[0-9a-f]{40}", text)` is true when the whole text is 40 such characters, and `all(...)` is true when every item is.
+
+</details>
+
+<details>
+<summary>Half-solution</summary>
+
+```python
+actions = [step["uses"].split("@")[0] for step in steps]
+pinned = all(re.fullmatch(r"[0-9a-f]{40}", ...) for step in steps)
+```
+
+</details>
+
+<Solution>
+
+The lines above `actions` are as given.
+
+```python
+actions = [step["uses"].split("@")[0] for step in steps]
+pinned = all(re.fullmatch(r"[0-9a-f]{40}", step["uses"].split("@")[1]) for step in steps)
+answer_1 = [actions, pinned]
+print(answer_1)
+```
+
+```console
+$ uv run python exercises/mle14b_ex1.py
+[['actions/checkout', 'astral-sh/setup-uv', 'actions/checkout', 'astral-sh/setup-uv'], True]
+```
+
+Two actions, each used by both jobs, and every use is pinned to a commit id. The workflow syntax page says the commit id of a released action version is the safest reference for stability and security: a tag or a branch can be pointed at other code later, and a commit id names one state of the code.
+
+</Solution>
+
+</Exercise>
+
+## On your own
+
+<Exercise id="ml-engineer-ci-cd-for-ml-and-llm-apps-2">
+
+**Write the trigger as a function.** Before you start, say in a sentence what you expect for each of the three cases below, using only the trigger of `docs/rollout_plan.md`. Save the file below as `exercises/mle14b_ex2.py` and write `rollback_due`: it returns `True` when the plan says to move `@champion` back and `False` otherwise. Each request is a pair of whether it was answered and its latency in milliseconds. Expected: it prints a list of three true-or-false values.
+
+```python
+def rollback_due(champion, candidate):
+    """champion and candidate are lists of (answered, latency_ms) pairs, one per request, for the same period."""
+    return None  # replace None: the trigger of docs/rollout_plan.md
+
+
+def requests(count, answered, latency_ms):
+    """count requests, the first `answered` of them answered, all with the same latency."""
+    return [(index < answered, latency_ms) for index in range(count)]
+
+
+champion = requests(100, 60, 4000)
+quiet_start = rollback_due(champion, requests(40, 10, 4000))  # 40 requests, a bad share
+bad_share = rollback_due(champion, requests(80, 38, 4000))  # 47.5 percent against 60 percent
+slow = rollback_due(champion, requests(80, 60, 6400))  # same share, 1.6 times the latency
+answer_2 = [quiet_start, bad_share, slow]
+print(answer_2)
+```
+
+<details>
+<summary>Hint</summary>
+
+The plan has three parts: a minimum number of requests the candidate served, a share of answered requests, and a median latency. The first part comes before the other two. `statistics.median` gives a median.
+
+</details>
+
+<details>
+<summary>Half-solution</summary>
+
+Expected output in words: *"The first case does not act, because 40 requests are under the minimum; the other two act."*
+
+```python
+import statistics
+
+def rollback_due(champion, candidate):
+    if len(candidate) < ...:
+        return False
+    share = lambda requests: sum(answered for answered, _ in requests) / len(requests)
+    median = lambda requests: statistics.median(latency for _, latency in requests)
+    return ...
+```
+
+</details>
+
+<Solution>
+
+```python
+import statistics
+
+
+def rollback_due(champion, candidate):
+    """champion and candidate are lists of (answered, latency_ms) pairs, one per request, for the same period."""
+    if len(candidate) < 50:
+        return False
+    share = lambda requests: sum(answered for answered, _ in requests) / len(requests)
+    median = lambda requests: statistics.median(latency for _, latency in requests)
+    return share(candidate) <= share(champion) - 0.10 or median(candidate) > 1.5 * median(champion)
+```
+
+The rest of the file is as given.
+
+```console
+$ uv run python exercises/mle14b_ex2.py
+[False, True, True]
+```
+
+The first case has a share of 25 percent against 60 and still does not act: 40 requests are under the 50 that the plan asks for, so the plan waits. The second is 12.5 points under the champion, and the third has the same share and a median latency 1.6 times the champion's, over 1.5. A rule with a minimum count can be slow to act on a small share of traffic; that cost is paid on purpose, to avoid rolling back on noise.
+
+</Solution>
+
+</Exercise>
+
+## Check yourself
+
+1. Without looking back: what is the difference between a version of a prompt and an alias?
+
+   <details>
+   <summary>answer</summary>
+
+   A version is a numbered text that cannot be edited once registered. An alias is a name that points at one version and can be moved to another; users get the version the alias names at the time of the request.
+
+   </details>
+
+<Exercise id="ml-engineer-ci-cd-for-ml-and-llm-apps-3">
+
+**Spot the flaw.** A colleague writes the canary router with a coin for each request. Save the file below as `exercises/mle14b_ex3.py` and run it. It asks the router twice for the same thousand request ids at a share of 10 percent and prints whether the same requests went to the candidate both times, which a rollout needs. Change the router so that it prints `True`. Expected: it prints `True` or `False`.
+
+```python
+import random
+
+from ml_starter.rollout import route
+
+ids = [str(number) for number in range(15663, 16663)]  # given: a thousand request ids
+
+
+def colleague_route(request_id, share):
+    """The colleague's router: a coin for each request."""
+    return "candidate" if random.random() * 100 < share else "champion"
+
+
+first = [i for i in ids if colleague_route(i, 10) == "candidate"]  # given
+second = [i for i in ids if colleague_route(i, 10) == "candidate"]  # given: the same ids asked a second time
+answer_3 = first == second  # given: should be True, because a request must keep its prompt
+print(answer_3)
+```
+
+<details>
+<summary>Hint</summary>
+
+The unit's `route` takes the request id and the share and uses nothing else. What does the coin use?
+
+</details>
+
+<details>
+<summary>Half-solution</summary>
+
+```python
+def colleague_route(request_id, share):
+    return ...
+```
+
+</details>
+
+<Solution>
+
+```python
+from ml_starter.rollout import route
+
+ids = [str(number) for number in range(15663, 16663)]
+
+
+def colleague_route(request_id, share):
+    return route(request_id, share)
+
+
+first = [i for i in ids if colleague_route(i, 10) == "candidate"]
+second = [i for i in ids if colleague_route(i, 10) == "candidate"]
+answer_3 = first == second
+print(answer_3)
+```
+
+```console
+$ uv run python exercises/mle14b_ex3.py
+True
+```
+
+The flawed router printed `False`: a coin gives a different 10 percent each time it is asked, so the person who met the candidate in one request meets the champion in the next, and a reader of the logs cannot say which prompt a request had without a record. The hash of the id gives the same answer for the same id on every ask, so the share can be raised from 5 to 50 percent without a person's requests changing sides.
+
+</Solution>
+
+</Exercise>
+
+**Can you do it?** *I can make a pull request run the tests and a floor on the golden questions, set the floor on development questions and read a pass as "not broken", keep an instruction as numbered versions behind aliases, write a rollback trigger in numbers before a rollout, send a fixed share of requests to a candidate, and move an alias back.*
+Test: Exercise ml-engineer-ci-cd-for-ml-and-llm-apps-2, done in the repository without opening the hints.
+
+The pattern to remember: **gate on the pull request, version behind an alias, shadow, small share, and the trigger written first.** The next lesson on the road, *Simulation: build and evaluate in a time box* (MLE15), puts these pieces on a new question and a clock; the lesson *Deploying to the cloud* (MLE31) takes the service to the machines it runs on.
