@@ -5,9 +5,9 @@ Lookup: `node scripts/kb.mjs query <terms>` | `path <a> <b>` | `explain <id>`. I
 
 ## Summary
 
-- 1861 nodes, 2579 edges, 226 communities (718 isolated nodes).
+- 1861 nodes, 2581 edges, 226 communities (718 isolated nodes).
 - Nodes: agent 8, build plan 9, component 48, config 10, content 322, content-type 5, decision 70, dependency 26, design-section 15, doc 44, i18n 6, layout 1, module 36, npm-script 31, page 12, research-section 523, rule 11, script 210, skill 1, spec-section 26, starlight-component 6, style 10, symbol 417, template 2, token 12.
-- Edges: defines 417, imports 60, mentions 1317, overrides 6, references 33, runs 18, specified-by 4, uses 675, uses-token 44, validated-by 5.
+- Edges: defines 417, imports 60, mentions 1319, overrides 6, references 33, runs 18, specified-by 4, uses 675, uses-token 44, validated-by 5.
 
 ## God nodes (highest degree)
 
@@ -41,7 +41,7 @@ Label propagation; each community is named by its top-degree node.
 - **C6 Career roadmap pages** (20): D71 Career roadmap pages; src/data/career-roadmaps.ts; src/pages/roadmaps/data-analyst.astro; src/pages/roadmaps/data-engineer.astro; src/pages/roadmaps/data-scientist.astro; src/pages/roadmaps/ml-ai-engineer.astro
 - **C7 track-skills.ts** (19): src/data/track-skills.ts; D50 Choose your track; src/components/project/TrackChooser.astro; src/data/track-skills.ts#AXES; src/data/track-skills.ts#Axis; src/data/track-skills.ts#AxisId
 - **C8 MISTAKES.md** (18): .claude/MISTAKES.md; README.md; CLAUDE.md; CHANGELOG.md; SPEC.md; agent:spec-reviewer spec-reviewer
-- **C9 Tech stack** (18): S2 Tech stack; S4 Information architecture; S1 Decision record; S3 URL contract; research/issues/61-python-for-data-stage-check-sql-bridge-traps-and-the-colab-d.md; research/issues/32-career-quiz-data-careers.md
+- **C9 Tech stack** (18): S2 Tech stack; S4 Information architecture; S1 Decision record; S3 URL contract; research/issues/61-python-for-data-stage-check-sql-bridge-traps-and-the-colab-d.md; research/curriculum/00-README.md
 - **C10 career-quiz.ts** (18): src/lib/career-quiz.ts; D33 Career quiz page; src/components/project/CareerQuiz.astro; src/scripts/career-quiz.ts; src/content/docs/career-quiz.md; src/lib/career-quiz.ts#CAREER_NAMES
 - **C11 site.ts** (17): src/site.ts; DG7:link-preview-card Link preview card; scripts/build-og.mjs; src/site.ts#ANALYTICS_ENABLED; src/site.ts#AUTHOR_NAME; src/site.ts#CURRICULUM_VERSION
 - **C12 roadmap.ts** (16): src/lib/roadmap.ts; src/lib/roadmap.ts#CHEATSHEETS; src/lib/roadmap.ts#DEEP_DIVES; src/lib/roadmap.ts#DeepDiveDef; src/lib/roadmap.ts#MapLesson; src/lib/roadmap.ts#PLACEMENT_TESTS
@@ -61,7 +61,7 @@ Edges that cross communities, lowest combined degree first (peripheral nodes bri
 - `DG5:5a-bottom-taskbar-every-page-spec-d31-d35` -mentions-> `D37` (C41 to C63, design/README.md:181)
 - `R7` -mentions-> `src/scripts/run-sql.ts` (C31 to C226, CLAUDE.md:42)
 - `scripts/animations/concept-loss-bowl.mjs` -mentions-> `scripts/lib/project3d.mjs` (C150 to C34, scripts/animations/concept-loss-bowl.mjs:2)
-- `M6` -mentions-> `D27` (C66 to C62, CLAUDE.md:72)
+- `M6` -mentions-> `D27` (C67 to C62, CLAUDE.md:72)
 
 ## Decisions (SPEC §1)
 
@@ -197,7 +197,7 @@ term: id — file:line
 - font: `research/issues/9-measured-payload-gsap-full-set-about-51-kb-gzip-geist-fonts.md` — research/issues/9-measured-payload-gsap-full-set-about-51-kb-gzip-geist-fonts.md:1
 - agents: `R:curriculum/09-mle-upgrade-plan#3-new-main-path-lessons:mle12b-agent-workflows-and-evaluation-order-125-85-min-colab` — research/curriculum/09-mle-upgrade-plan.md:51
 - build plan: `scripts/animations/concept-plan-tree.mjs` — scripts/animations/concept-plan-tree.mjs:1
-- out of scope: `R:curriculum/00-README#4-evidence-and-confidence:what-remains-unverified-or-out-of-scope` — research/curriculum/00-README.md:121
+- out of scope: `R:curriculum/00-README#4-evidence-and-confidence:what-remains-unverified-or-out-of-scope` — research/curriculum/00-README.md:125
 - career: `src/lib/career-quiz-score.ts#Career` — src/lib/career-quiz-score.ts:10
 - story: `ctype:story` — src/lib/content-schemas.ts:104
 - stage: `R:curriculum/07-curriculum-rationale#amendment-of-2026-11-19-the-python-stage-spec-d45` — research/curriculum/07-curriculum-rationale.md:115
