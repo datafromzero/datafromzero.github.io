@@ -19,7 +19,7 @@ from ml_starter.serve import app as inner
 
 
 def read_token():
-    """The secret: the first line of the file API_TOKEN_FILE names, else the variable API_TOKEN. Missing or empty: stop at once, never use a default."""
+    """The secret: the text of the file that API_TOKEN_FILE names, else the variable API_TOKEN. Missing or empty: stop at once, never use a default."""
     path = os.environ.get("API_TOKEN_FILE")
     token = Path(path).read_text().strip() if path else os.environ.get("API_TOKEN", "")
     if not token:
