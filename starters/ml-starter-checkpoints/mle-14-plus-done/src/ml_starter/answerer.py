@@ -88,7 +88,7 @@ class Answerer:
         from sentence_transformers import SentenceTransformer
         from transformers import AutoModelForCausalLM, AutoTokenizer
 
-        torch.set_num_threads(2)  # two threads, the size of a free Colab CPU
+        torch.set_num_threads(2)  # two threads in every run, so that the timings are measured the same way
         self.torch, self.prompt, self.threshold, self.k = torch, prompt, threshold, k
         self.chunks = make_chunks({slug: paragraphs(read_lesson(slug)) for slug in LESSONS})
         self.embedder = SentenceTransformer(EMB_NAME, revision=EMB_REVISION, device="cpu")

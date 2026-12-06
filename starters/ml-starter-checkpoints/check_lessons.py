@@ -37,7 +37,7 @@ NAMES = [  # (label, checkpoint number of the main chain, upgrade folders it may
     ("MLE16", 16, [], "ml-capstone"),
 ]
 FILE_SUFFIXES = {".py", ".md", ".json", ".sql", ".yml", ".sh", ".toml", ".lock", ".conf", ".txt"}
-FILE_NAMES = {".gitignore", ".dockerignore", "Dockerfile", ".env.example", "Dockerfile.dockerignore"}
+FILE_NAMES = {".gitignore", ".dockerignore", "Dockerfile", ".env.example", "Dockerfile.dockerignore", "Dockerfile.single-stage"}
 CHECKED_LANGUAGES = {"python", "markdown", "sql", "yaml", "json", "toml", "dockerfile", "nginx"}
 FENCE = re.compile(r"^(`{3,})(\w+)\n(.*?)^\1$", re.S | re.M)  # a fence of four backticks may hold fences of three
 BAD_CONSOLE = re.compile(r"Traceback \(most recent call last\)|(?<![:/\s])//(?![/\s])")
