@@ -32,7 +32,7 @@ describe('deep dives (SPEC D55)', () => {
 
 	test('the label is the title, then the optional note', () => {
 		assert.equal(deepDiveLabel('data-engineer'), 'Deep dive: database internals. Optional, not required for a first job.');
-		assert.equal(deepDiveLabel('ml-engineer'), 'Deep dive: deep learning and NLP. Optional, not required for a first job.');
+		assert.equal(deepDiveLabel('ml-engineer'), 'Deep dive: deep learning, NLP and production AI. Optional, not required for a first job.');
 		assert.equal(deepDiveLabel('sql'), undefined);
 	});
 
