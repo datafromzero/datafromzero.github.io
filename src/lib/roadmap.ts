@@ -65,7 +65,7 @@ export interface DeepDiveDef {
 
 export const DEEP_DIVES: Readonly<Record<string, DeepDiveDef>> = {
 	'data-engineer': { fromOrder: 200, title: 'Deep dive: database internals', note: 'Optional, not required for a first job.', sidebar: 'Deep dive (optional)' },
-	'ml-engineer': { fromOrder: 200, title: 'Deep dive: deep learning and NLP', note: 'Optional, not required for a first job.', sidebar: 'Deep dive (optional)' },
+	'ml-engineer': { fromOrder: 200, title: 'Deep dive: deep learning, NLP and production AI', note: 'Optional, not required for a first job.', sidebar: 'Deep dive (optional)' },
 };
 
 /** True when a lesson of `stage` with this `order` sits in the stage's deep dive. */
@@ -89,7 +89,11 @@ export function deepDiveLabel(stage: string): string | undefined {
 export const SPLITS: Record<string, readonly (readonly number[])[]> = {
 	python: [[220, 225]],
 	'data-analyst': [[80, 85]],
-	'ml-engineer': [[260, 265]],
+	'ml-engineer': [
+		[120, 125],
+		[140, 145],
+		[260, 265],
+	],
 	'data-engineer': [
 		[60, 65],
 		[110, 115],

@@ -77,3 +77,18 @@ clone built by `make_history.py`. Checked here on Linux with uv 0.11.32 and Pyth
 For example: `git push origin mle-13-start mle-13-done mle-14-start mle-14-done mle-15-start mle-15-done mle-16-start mle-16-done`. Then add the hashes of lessons 13 to 16 to `PUBLISHED`.
 
 Notes. FastAPI 0.165.0, uvicorn 0.54.0 and skops 0.16.0 were already in the lock file through MLflow 3.18.0; the new packages are `httpx2` 2.16.2 with `httpcore2` and `truststore` (Starlette's test client prefers `httpx2`). The `Dockerfile` was built and run on Docker Engine 29.9.2 (`python:3.13-slim`) with host networking for the build on the writing machine; not run on Docker Desktop, Windows, macOS or in a codespace, and no image was pushed or deployed. The `llm/` folder needs about 6 GB of memory and downloads about 3.1 GB of models; run one language-model process at a time. `check_lessons.py` now covers MLE2, MLE3 and MLE13 to MLE16 (`dockerfile` blocks too). Capture the `console` blocks in a clean clone as before.
+
+### Upgrade checkpoints: the sections of MLE13 and MLE14, MLE14b and MLE31 (drafts, not pushed)
+
+These live on a second branch, `plus`, that `make_history.py` builds from the commit of `mle-14-done`, so the hashes in `PUBLISHED` (starter, lessons 2, 3 and 13 to 16) are unchanged: a rebuild still reproduces them, and it stops if it does not. Push the branch with `main` (`git push origin main plus --tags`), or a clone does not fetch the tags, which sit on commits that only `plus` holds. Each folder holds only the files the lesson adds or replaces, and the later ones build on the earlier ones.
+
+| Tag | What it holds |
+| --- | --- |
+| `mle-13-plus-done` | `src/ml_starter/secure.py` and its tests (the token from the environment), `.env.example`, and the folder `service/` (its own `pyproject.toml` and `uv.lock`, a multi-stage `Dockerfile` and `Dockerfile.dockerignore`) |
+| `mle-14-plus-done` | the optional dependency group `llm` (`pyproject.toml`, `uv.lock`), `answerer.py`, `golden.py`, `tracing.py`, `scripts/trace_requests.py`, `.gitignore` with `corpus/` |
+| `mle-14b-start`, `mle-14b-done` | the workflow `.github/workflows/eval-gate.yml`, `prompts/answerer.txt`, `prompts.py`, `rollout.py`, the gate, shadow, canary and rollback scripts, `docs/rollout_plan.md` |
+| `mle-31-start`, `mle-31-done` | `compose.yml`, `nginx.conf`, the cold-start, Locust and cost scripts, the dependency group `load`, `secure.py` replaced (a token from a file too) |
+
+`mle-14b-start` is the commit of `mle-14-plus-done`, and `mle-31-start` the commit of `mle-14b-done`. The lessons tell a reader of MLE13 or MLE14 to catch up with `mle-13-done` or `mle-14-done`, as before. Run `python3 starters/ml-starter-checkpoints/check_lessons.py`: it reads the folders of this branch for the lessons MLE13, MLE14, MLE14b and MLE31.
+
+Notes. The `llm` group needs the CPU PyTorch index (`[tool.uv.sources]`) and downloads the two models of `answerer.py` (revisions pinned there). A GitHub Actions run of `eval-gate.yml` was not made: the YAML was parsed and the script it calls was run here. The Docker files were built and run on Docker Engine 29.9.2 with host networking for the build on the writing machine, as for MLE13; `compose.yml` was run with Docker Compose 5.6.1; nothing was pushed or deployed.

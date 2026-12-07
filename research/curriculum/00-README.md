@@ -41,6 +41,10 @@ Two scope notes that apply to the whole package:
 | `03-teaching-playbook.md` | Lesson anatomy, worked-example progression, exercise ladders, checkpoint design, visual-teaching techniques, and Vietnamese-learner design | How each lesson is built: template, timing, practice design, review schedule |
 | `04-ui-ux-lessons.md` | Site-level patterns from the incumbent audit: information architecture, course and path page anatomy, trust and friction patterns | Site navigation, path and lesson page layouts, progress display, reference-space design |
 | `05-career-and-viral.md` | Career layer and distribution: what hiring screens test, what a portfolio must prove, which credentials are worth aligning to, audience and positioning moves, shareability mechanics | Track endings, project ladders, checkpoint claims, launch and sharing design |
+| `06-curriculum-map.yaml` | The approved lesson map: every lesson with its stage, order and prerequisites | Which lessons exist and in what order |
+| `07-curriculum-rationale.md` | Why the map is shaped as it is | The reasons behind stage and lesson choices |
+| `08-track-lists.md` | The lesson lists of the four career tracks, with lengths and the posting evidence | Track shape (SPEC D55) |
+| `09-mle-upgrade-plan.md` | The ML Engineer upgrade of 2026-12-05: two new main-path lessons, four upgraded lessons, four production-AI deep dives and a second capstone, with tool, D62 and feasibility checks | What the upgrade adds, where, and what was not verified |
 
 Read in order for a first pass. After that, each file is designed to be used standalone by the person building that layer.
 

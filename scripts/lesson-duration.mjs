@@ -96,7 +96,7 @@ export const SETUP = {
 export const TIMEBOXED = new Set([
 	'capstone-two-quiet-weeks', 'take-home-simulation', 'portfolio-case-study', 'pipeline-capstone-design',
 	'analytics-platform-capstone', 'take-home-with-written-defense', 'decision-product-case-study',
-	'build-and-evaluate-simulation', 'ml-capstone',
+	'build-and-evaluate-simulation', 'ml-capstone', 'production-ai-capstone',
 ]);
 
 // The line that opens Learn by doing: "About N minutes, K new ideas"; N is the frontmatter duration (LESSON-STANDARD).
