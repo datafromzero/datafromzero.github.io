@@ -27,7 +27,7 @@ replaces. The lesson pages quote them, and `check_lessons.py` compares every quo
 Every commit has the same author and date (below), so a rebuild gives the same hashes. `PUBLISHED` holds the hashes of
 commits that were pushed; the script stops if a rebuild of a published lesson gives another one, because the files of a
 published checkpoint never change (a change would not be a fast-forward of what learners already cloned). The starter (lesson 0) was pushed on
-2026-11-25; lessons 2, 3 and 13 to 16 were rebuilt and force-pushed on 2026-11-26.
+2026-11-25; lessons 2, 3 and 13 to 16 were rebuilt and force-pushed on 2026-11-26; the branch plus and its tags were pushed on 2026-12-07.
 """
 
 import os
@@ -55,6 +55,12 @@ PUBLISHED = {
     14: "dc1f4aca1f5b9f170c80288f68392a9f428e23ca",
     15: "b6a687db921a7cb97444f2fd8f0ee3795cefb264",
     16: "856860b21118563c62e06af017d3dc7054d1e82c",
+    # The branch plus and its tags, pushed by the owner on 2026-12-07 (keys are the folder names of EXTRA).
+    "13-plus": "688eecf60fb27ffe2bc13e0ebb355e68f6ba2405",
+    "14-plus": "24c5ae84264902ed84757041389bb90a42249a58",
+    "14b": "9632f8cd2e718cea14a7093aae00ffea258526dd",
+    "31": "7a66ff1904147decad2842e1a57840c8e525e2b1",
+    "33": "e931c31ac6534587c6b65cfc1476b8dee44390ff",
 }
 IGNORED = shutil.ignore_patterns(".venv", "__pycache__", ".pytest_cache", "*.pyc", "mlflow.db", "mlruns")
 
@@ -100,6 +106,7 @@ def main(target):
         shutil.copytree(HERE / f"mle-{name}-done", target, dirs_exist_ok=True, ignore=IGNORED)
         git(target, "add", "-A")
         git(target, "commit", "-m", f"MLE{name.replace('-plus', '')} upgrade done" if name.endswith("plus") else f"MLE{name} done")
+        keep_published(target, name)
         git(target, "tag", f"mle-{name}-done")
     git(target, "checkout", "main")
     print(f"Built {target} with the tags " + ", ".join(f"mle-{n:02d}-done" for n in LESSONS) + f" and mle-{LESSONS[0]:02d}-start, and on the branch plus: " + ", ".join(f"mle-{n}-done" for n, _ in EXTRA) + ".")
