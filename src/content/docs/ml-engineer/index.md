@@ -26,7 +26,7 @@ From the first Excel lesson to the capstone of this track, the lessons state abo
 | ML / AI Engineer | 16 | 1,310 | 21 h 50 min |
 | Total | 149 | 8,070 | 134 h 30 min |
 
-Left out: the optional deep dive on deep learning, NLP and production AI (14 lessons, 1440 minutes; 5 are not published yet), which is not required for a first job. The minutes are the ones printed on each lesson. They are estimates for a beginner who does every exercise, so some lessons will take you longer. If you already know a stage, take its placement test (Excel / Sheets, SQL, Python and the advanced core each end their page with one) and take that stage's hours off the total.
+Left out: the optional deep dive on deep learning, NLP and production AI (15 lessons, 1680 minutes; 6 are not published yet), which is not required for a first job. The minutes are the ones printed on each lesson. They are estimates for a beginner who does every exercise, so some lessons will take you longer. If you already know a stage, take its placement test (Excel / Sheets, SQL, Python and the advanced core each end their page with one) and take that stage's hours off the total.
 
 ### The capstone
 

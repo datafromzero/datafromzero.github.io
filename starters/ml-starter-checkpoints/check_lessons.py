@@ -2,7 +2,7 @@
 
     python3 starters/ml-starter-checkpoints/check_lessons.py
 
-It covers three things, for each lesson that works in the repository (MLE2, MLE3, MLE13 to MLE16, MLE14b and MLE31; MLE1 and MLE4 to MLE12 are Colab notebooks or pages with no repository code):
+It covers three things, for each lesson that works in the repository (MLE2, MLE3, MLE13 to MLE16, MLE14b, MLE31 and MLE33; MLE1 and MLE4 to MLE12 are Colab notebooks or pages with no repository code):
 
 1. Every fenced `python`, `markdown`, `sql`, `yaml`, `json`, `toml` or `dockerfile` block outside an `<Exercise>` must equal a file of
    the checkpoints (or the starter) or be a contiguous piece of one. A block that matches nothing is an error and the
@@ -25,7 +25,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 LESSONS = HERE.parent.parent / "src" / "content" / "docs" / "ml-engineer"
 # The upgrade folders of the branch `plus` (see make_history.py), in the order they build on each other.
-PLUS = ["mle-13-plus-done", "mle-14-plus-done", "mle-14b-done", "mle-31-done"]
+PLUS = ["mle-13-plus-done", "mle-14-plus-done", "mle-14b-done", "mle-31-done", "mle-33-done"]
 NAMES = [  # (label, checkpoint number of the main chain, upgrade folders it may quote, lesson file)
     ("MLE2", 2, [], "validating-model-data"),
     ("MLE3", 3, [], "experiment-tracking-and-reproducibility"),
@@ -33,6 +33,7 @@ NAMES = [  # (label, checkpoint number of the main chain, upgrade folders it may
     ("MLE14", 14, PLUS[:2], "monitoring-drift-and-retraining"),
     ("MLE14b", 14, PLUS[:3], "ci-cd-for-ml-and-llm-apps"),
     ("MLE31", 14, PLUS[:4], "deploying-to-the-cloud"),
+    ("MLE33", 14, PLUS[:5], "production-ai-capstone"),
     ("MLE15", 15, [], "build-and-evaluate-simulation"),
     ("MLE16", 16, [], "ml-capstone"),
 ]
