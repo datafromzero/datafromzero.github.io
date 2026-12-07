@@ -5,9 +5,9 @@ Lookup: `node scripts/kb.mjs query <terms>` | `path <a> <b>` | `explain <id>`. I
 
 ## Summary
 
-- 1865 nodes, 2594 edges, 227 communities (719 isolated nodes).
+- 1865 nodes, 2595 edges, 227 communities (719 isolated nodes).
 - Nodes: agent 8, build plan 9, component 48, config 10, content 325, content-type 5, decision 71, dependency 26, design-section 15, doc 44, i18n 6, layout 1, module 36, npm-script 31, page 12, research-section 523, rule 11, script 210, skill 1, spec-section 26, starlight-component 6, style 10, symbol 417, template 2, token 12.
-- Edges: defines 417, imports 60, mentions 1328, overrides 6, references 33, runs 18, specified-by 4, uses 679, uses-token 44, validated-by 5.
+- Edges: defines 417, imports 60, mentions 1329, overrides 6, references 33, runs 18, specified-by 4, uses 679, uses-token 44, validated-by 5.
 
 ## God nodes (highest degree)
 
@@ -21,7 +21,7 @@ Lookup: `node scripts/kb.mjs query <terms>` | `path <a> <b>` | `explain <id>`. I
 | 6 | `src/components/content/RunSQL.astro` | component | 74 | src/components/content/RunSQL.astro:1 |
 | 7 | `src/components/content/Term.astro` | component | 72 | src/components/content/Term.astro:1 |
 | 8 | `astro.config.mjs` | config | 51 | astro.config.mjs:1 |
-| 9 | `.claude/MISTAKES.md` | doc | 48 | .claude/MISTAKES.md:1 |
+| 9 | `.claude/MISTAKES.md` | doc | 49 | .claude/MISTAKES.md:1 |
 | 10 | `agent:LESSON-STANDARD` | agent | 48 | .claude/agents/LESSON-STANDARD.md:1 |
 | 11 | `D64` Learner progress in the brows… | decision | 38 | SPEC.md:90 |
 | 12 | `S3.1` Route map | spec-section | 34 | SPEC.md:119 |
