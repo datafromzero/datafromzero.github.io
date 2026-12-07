@@ -78,7 +78,9 @@ For example: `git push origin mle-13-start mle-13-done mle-14-start mle-14-done 
 
 Notes. FastAPI 0.165.0, uvicorn 0.54.0 and skops 0.16.0 were already in the lock file through MLflow 3.18.0; the new packages are `httpx2` 2.16.2 with `httpcore2` and `truststore` (Starlette's test client prefers `httpx2`). The `Dockerfile` was built and run on Docker Engine 29.9.2 (`python:3.13-slim`) with host networking for the build on the writing machine; not run on Docker Desktop, Windows, macOS or in a codespace, and no image was pushed or deployed. The `llm/` folder needs about 6 GB of memory and downloads about 3.1 GB of models; run one language-model process at a time. `check_lessons.py` now covers MLE2, MLE3 and MLE13 to MLE16 (`dockerfile` blocks too). Capture the `console` blocks in a clean clone as before.
 
-### Upgrade checkpoints: the sections of MLE13 and MLE14, MLE14b and MLE31 (drafts, not pushed)
+### Upgrade checkpoints: the sections of MLE13 and MLE14, MLE14b, MLE31 and MLE33 (pushed 2026-12-07)
+
+The owner pushed the branch `plus` and its eight tags from a codespace of `ml-starter` on 2026-12-07 (`git push origin plus mle-13-plus-done mle-14-plus-done mle-14b-start mle-14b-done mle-31-start mle-31-done mle-33-start mle-33-done`); `main` was already `856860b` and did not move. A fresh clone gave the same nine hashes as a rebuild, `git show mle-13-plus-done:.env.example` works, and `uv run pytest` at `mle-33-done` without the `llm` and `agent` groups passed 75 tests. The five commits of `plus` are now in `PUBLISHED`, so a rebuild stops if one of them changes.
 
 These live on a second branch, `plus`, that `make_history.py` builds from the commit of `mle-14-done`, so the hashes in `PUBLISHED` (starter, lessons 2, 3 and 13 to 16) are unchanged: a rebuild still reproduces them, and it stops if it does not. Push the branch with `main` (`git push origin main plus --tags`), or a clone does not fetch the tags, which sit on commits that only `plus` holds. Each folder holds only the files the lesson adds or replaces, and the later ones build on the earlier ones.
 
