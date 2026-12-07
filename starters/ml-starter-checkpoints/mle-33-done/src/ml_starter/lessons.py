@@ -10,6 +10,7 @@ returned by `search`, `front_matter` or `prerequisites`: a draft or a deleted le
 """
 
 import hashlib
+import json
 import os
 import re
 import sys
@@ -26,21 +27,8 @@ SITE = "https://datafromzero.github.io"
 STORE = ROOT / "data" / "lessons.duckdb"
 DIM = 384  # numbers in one vector of all-MiniLM-L6-v2
 THRESHOLD = float(os.environ.get("LESSON_THRESHOLD", 0.40))  # the cosine under which a search says nothing matches (the refusal threshold of lesson MLE9); the variable is for the CI demo that plants a regression
-SQL8 = ["null-handling", "group-by-having", "inner-join", "left-join-anti-join", "window-functions", "ctes", "dates-and-time", "case-expressions"]
-OTHERS = {
-    "sql": ["access-and-injection", "aggregate-functions", "ai-assisted-queries", "cohort-retention", "conditional-aggregation", "create-table-constraints", "deduplicate-latest-record",
-            "designing-tables-workflow", "expressions-and-types", "from-spreadsheet-to-sql", "funnels", "indexes-and-explain", "join-fanout", "lag-lead-moving-windows", "modify-data-transactions",
-            "normalization", "query-execution-order", "rank-top-n", "reading-er-diagrams", "recursive-ctes-date-spine", "relational-model", "scaling-and-nosql", "select-sort-limit",
-            "self-and-multi-table-joins", "set-operations", "star-schema", "subqueries", "text-functions", "triggers-and-procedures", "views", "where-filtering"],
-    "excel": ["ai-draft-and-verify", "cell-references", "charts-that-tell-the-truth", "cleaning-workflow", "conditional-totals", "date-functions", "dynamic-arrays", "first-formulas",
-              "formula-errors-and-auditing", "grid-and-tidy-layout", "if-logic", "legacy-lookups", "numbers-dates-text-types", "one-screen-report", "pivot-grouping-and-share", "pivottables-build",
-              "power-query-basics", "rules-and-validation", "sheets-query-bridge", "tables-sort-filter", "text-functions", "xlookup"],
-    "python": ["ai-assisted-code", "apis-and-web-data", "cafe-quarterly-pack", "charts-matplotlib", "charts-seaborn", "conditionals", "dataframe-first-look", "dicts-and-sets", "environments-and-pip",
-               "errors-and-debugging", "files-and-tables", "first-notebook", "functions-and-modules", "lists-and-loops", "notebook-to-script", "numpy-vectorization", "pandas-dates-and-resample",
-               "pandas-derived-columns", "pandas-groupby-aggregate", "pandas-merge-and-validate", "pandas-missing-data-and-types", "pandas-reshape-wide-long", "pandas-select-and-filter",
-               "pandas-text-cleaning", "pandas-transform-rank-rolling", "strings", "values-and-types"],
-}
-LESSONS = [("sql", slug) for slug in SQL8] + [(area, slug) for area, slugs in OTHERS.items() for slug in slugs]  # 88 lessons
+API = "https://api.github.com/repos/datafromzero/datafromzero.github.io/git/trees/"
+LESSON_FILE = re.compile(r"src/content/docs/(sql|excel|python)/([^/]+)\.mdx")  # the lessons of the three stages; the other stages have no lessons in this store
 
 
 def anchor(heading):
@@ -83,9 +71,23 @@ def read_remote(ref, area, slug):
     return path.read_text(encoding="utf-8")
 
 
+def lesson_paths(ref):
+    """The (area, slug) of every lesson file of the three stages in one commit, read from the commit's own file listing (cached in corpus/<ref>/tree.json), so that a lesson added
+    after the first release is found and a lesson deleted from the commit is not asked for."""
+    cache = ROOT / "corpus" / ref / "tree.json"
+    if not cache.exists():
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        with urllib.request.urlopen(f"{API}{ref}?recursive=1", timeout=60) as reply:
+            cache.write_bytes(reply.read())
+    listing = json.loads(cache.read_text(encoding="utf-8"))
+    if listing.get("truncated"):
+        raise RuntimeError(f"the file listing of {ref} is cut short; list the lessons another way")
+    return sorted((found[1], found[2]) for entry in listing["tree"] if entry["type"] == "blob" and (found := LESSON_FILE.fullmatch(entry["path"])))
+
+
 def docs_at(ref):
-    """The 88 lessons at one version as {(area, slug): raw text}."""
-    return {(area, slug): read_remote(ref, area, slug) for area, slug in LESSONS}
+    """The lessons at one version as {(area, slug): raw text}: the files that commit has."""
+    return {(area, slug): read_remote(ref, area, slug) for area, slug in lesson_paths(ref)}
 
 
 def lesson_rows(docs):

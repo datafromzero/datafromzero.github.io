@@ -26,6 +26,8 @@ from ml_starter.toolclient import ToolClient
 # Set on 2026-12-06 on the 16 development tasks with granite-4.0-350m and this prompt: 4 tasks passed both halves and 4 had the right calls. A floor is that count minus
 # 2 tasks for the noise of 16 tasks (a rate of 4 in 16 moves by about 2 tasks from one draw of tasks to the next). It is a floor against getting worse, not a bar
 # for shipping: the bar of the capstone is far higher, and a better model or prompt raises these two numbers in the same pull request, on the development tasks.
+# Order of events, for honesty: the two numbers were written into this file after the first golden run had printed 2 of 20. The rule above gives 2 from the development
+# count as well, so the value did not change, but your own floors should be written before your first golden run.
 FLOOR = 2  # the tasks that pass both halves
 TRAJECTORY_FLOOR = 2  # the tasks with the right calls
 PRICE_IN, PRICE_OUT = 1.00, 5.00  # dollars per million tokens: assumed, not any provider's price (the prices of lesson MLE8)

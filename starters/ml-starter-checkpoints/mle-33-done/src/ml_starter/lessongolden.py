@@ -1,4 +1,7 @@
-"""The tasks of the lesson assistant, written before any run, and the checks that score them: 16 development tasks and 20 golden tasks.
+"""The tasks of the lesson assistant and the checks that score them: 16 development tasks and 20 golden tasks.
+
+The golden tasks and the graders were written before the first golden run. The development tasks were first 12 and grew to 16 after some development runs, so the
+runs of the first prompts are counts on 12 tasks and the later ones on 16.
 
 A task is (topic, the id of the lesson that teaches it) or (topic, None) for a topic no lesson teaches. The prerequisites that a right answer must name are not typed
 here: they are the `prerequisites` of that lesson's front matter in the store, so they cannot drift from the lessons. The development tasks may be used to choose a prompt or

@@ -6,17 +6,20 @@ lesson leaves no chunk, a draft is never returned) and the rules of the loop (a 
 """
 
 import hashlib
+import io
+import json
 
 import numpy as np
 import pytest
 
+from ml_starter import lessons as lessons_module
 from ml_starter.lessonagent import BUDGET, Budget, new_state, over, read_call, run_agent
 from ml_starter.lessongolden import first_ok, paired_interval, right_calls, task_ok, where_ok
-from ml_starter.lessons import DIM, LessonStore
+from ml_starter.lessons import DIM, LessonStore, docs_at, lesson_paths
 
 
 class FakeEncoder:
-    """Each word adds one hashed direction; the vector is normalised. The number of texts it has been asked to encode is kept."""
+    """Each word adds one hashed direction; the vector is normalized. The number of texts it has been asked to encode is kept."""
 
     def __init__(self):
         self.encoded = 0
@@ -56,7 +59,12 @@ def store(docs):
     return store
 
 
+def chunks_of_lesson(store, lesson_id):
+    return store.db.execute("SELECT count(*) FROM chunks WHERE lesson_id = ?", [lesson_id]).fetchone()[0]
+
+
 def test_a_draft_lesson_is_never_returned(store):
+    assert chunks_of_lesson(store, "sql-secret") >= 1  # the draft was ingested, so the checks below can fail
     vector = store.encoder.encode(["window function ranks rows inside each group draft text"])[0]
     assert "sql-secret" not in {chunk["lesson_id"] for chunk in store.search(vector, k=10)}
     assert store.lesson("sql-secret") is None
@@ -98,11 +106,77 @@ def test_a_deleted_lesson_leaves_no_chunk(store, docs):
 
 
 def test_a_lesson_made_a_draft_is_no_longer_cited(store, docs):
+    assert chunks_of_lesson(store, "sql-joins") >= 1
     docs[("sql", "joins")] = lesson("sql-joins", "Joins", status="draft", prerequisites=["sql-basics"], body="A join puts two tables side by side using a key that both tables share.")
     store.update(docs, store.encoder)
+    assert chunks_of_lesson(store, "sql-joins") >= 1  # still ingested, now with the status draft
     vector = store.encoder.encode(["a join puts two tables side by side using a key"])[0]
     assert "sql-joins" not in {chunk["lesson_id"] for chunk in store.search(vector, k=10)}
     assert store.lesson("sql-joins") is None
+
+
+class Reply(io.BytesIO):
+    """What `urllib.request.urlopen` returns, enough for `with ... as reply: reply.read()`."""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *error):
+        self.close()
+
+
+def fake_site(monkeypatch, tmp_path, commits):
+    """A site whose commits are {ref: {path: file text}}: the file listing and the raw files are served from it, and every request is kept."""
+    asked = []
+
+    def urlopen(url, timeout):
+        asked.append(url)
+        if "/git/trees/" in url:
+            ref = url.split("/git/trees/", 1)[1].split("?", 1)[0]
+            tree = [{"path": path, "type": "blob"} for path in commits[ref]] + [{"path": "src/content/docs/sql", "type": "tree"}]
+            return Reply(json.dumps({"truncated": False, "tree": tree}).encode())
+        ref, path = url.split(lessons_module.RAW, 1)[1].split("/", 1)
+        return Reply(commits[ref][path].encode())
+
+    monkeypatch.setattr(lessons_module, "ROOT", tmp_path)
+    monkeypatch.setattr(lessons_module.urllib.request, "urlopen", urlopen)
+    return asked
+
+
+def test_the_lessons_of_a_commit_are_the_files_that_commit_has(monkeypatch, tmp_path):
+    base = {
+        "src/content/docs/sql/joins.mdx": lesson("sql-joins", "Joins"),
+        "src/content/docs/excel/xlookup.mdx": lesson("excel-xlookup", "XLOOKUP"),
+        "src/content/docs/core/trust.mdx": lesson("core-trust", "Trust"),  # another stage
+        "src/content/docs/sql/notes.md": "not a lesson",
+        "notebooks/python/x.mdx": "not a lesson",
+    }
+    later = {**base, "src/content/docs/python/charts-plotly.mdx": lesson("python-charts-plotly", "Plotly")}  # a lesson added after the first release
+    asked = fake_site(monkeypatch, tmp_path, {"v1": base, "abc1234": later})
+    assert lesson_paths("v1") == [("excel", "xlookup"), ("sql", "joins")]
+    assert lesson_paths("abc1234") == [("excel", "xlookup"), ("python", "charts-plotly"), ("sql", "joins")]
+    before = len(asked)
+    assert lesson_paths("abc1234")[0] == ("excel", "xlookup") and len(asked) == before  # the listing is kept, so it is asked for once
+    assert set(docs_at("abc1234")) == set(lesson_paths("abc1234"))
+
+
+def test_a_lesson_deleted_from_a_commit_is_dropped_by_the_update(monkeypatch, tmp_path):
+    files = {f"src/content/docs/{area}/{slug}.mdx": lesson(f"{area}-{slug}", slug.title(), body=f"The {slug} lesson explains how {slug} works, with one worked example for each idea.")
+             for area, slug in [("sql", "joins"), ("sql", "basics"), ("excel", "xlookup")]}
+    fake_site(monkeypatch, tmp_path, {"old": files, "new": {path: text for path, text in files.items() if not path.endswith("joins.mdx")}})
+    store = LessonStore(":memory:")
+    encoder = FakeEncoder()
+    store.update(docs_at("old"), encoder)
+    assert chunks_of_lesson(store, "sql-joins") >= 1
+    report = store.update(docs_at("new"), encoder)  # the deleted file is not in the new listing, so nothing asks for it
+    assert report["lessons_removed"] == 1 and chunks_of_lesson(store, "sql-joins") == 0 and store.lesson("sql-joins") is None
+
+
+def test_a_cut_short_listing_is_an_error(monkeypatch, tmp_path):
+    monkeypatch.setattr(lessons_module, "ROOT", tmp_path)
+    monkeypatch.setattr(lessons_module.urllib.request, "urlopen", lambda url, timeout: Reply(b'{"truncated": true, "tree": []}'))
+    with pytest.raises(RuntimeError, match="cut short"):
+        lesson_paths("v1")
 
 
 def test_the_store_opened_by_the_server_cannot_be_written(tmp_path, docs):
