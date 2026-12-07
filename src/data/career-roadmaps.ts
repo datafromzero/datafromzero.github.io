@@ -522,7 +522,7 @@ const mlAiEngineer: CareerRoadmap = {
 				['Context Windows', 'The limit on how much text a model can read at once, and what happens to anything beyond it.'],
 				['Tokenization', 'How a model\'s own vocabulary splits your text, and why that changes cost, length limits and odd mistakes.', 'ml-engineer/tokenization'],
 				['Fine-Tuning', 'Keep training a pretrained model on your own examples so it adopts a style or a task.', 'ml-engineer/fine-tuning-a-small-model'],
-				['Model Quantization', 'Store a model\'s numbers with fewer bits so it fits in less memory, at some cost in accuracy.', 'ml-engineer/gpus-on-free-tiers'],
+				['Model Quantization', 'Store a model\'s numbers with fewer bits so it fits in less memory, at some cost in accuracy.', 'ml-engineer/serving-an-open-model-efficiently'],
 			],
 		},
 		{
@@ -540,9 +540,9 @@ const mlAiEngineer: CareerRoadmap = {
 		{
 			title: 'RAG Systems',
 			topics: [
-				['Document Processing', 'Turn PDFs, web pages and slides into clean text, with titles and sources kept.'],
+				['Document Processing', 'Turn PDFs, web pages and slides into clean text, with titles and sources kept.', 'ml-engineer/rag-in-production'],
 				['Embeddings', 'Turn a passage into a list of numbers so passages with similar meaning can be found by distance.', 'ml-engineer/embeddings-and-semantic-search-in-depth'],
-				['Vector Databases', 'Stores built to find the nearest embeddings to a query quickly.'],
+				['Vector Databases', 'Stores built to find the nearest embeddings to a query quickly.', 'ml-engineer/rag-in-production'],
 				['Chunking Strategies', 'Cut documents into pieces that are small enough to search and large enough to make sense on their own.', 'ml-engineer/rag-retrieval-pipeline'],
 				['Retrieval Strategies', 'Choose how many pieces to fetch and how to rank them before the model reads them.', 'ml-engineer/rag-retrieval-pipeline'],
 				['Reranking', 'Take the first batch of search results and reorder them with a slower, more careful model.', 'ml-engineer/embeddings-and-semantic-search-in-depth'],
@@ -559,8 +559,8 @@ const mlAiEngineer: CareerRoadmap = {
 				['Agent Memory', 'What an agent keeps between steps and between sessions, and what it should forget.'],
 				['Planning & Reasoning', 'Break a goal into steps, try them and change course when a step fails.'],
 				['Multi-Agent Systems', 'Several agents with different roles that pass work to each other, and the new ways that can go wrong.'],
-				['MCP', 'Model Context Protocol, an open standard for connecting models to tools and data.', 'ml-engineer/agents-tools-and-guardrails'],
-				['Agent Orchestration', 'Control the order of an agent\'s steps, set limits and handle failures, instead of letting it run free.'],
+				['MCP', 'Model Context Protocol, an open standard for connecting models to tools and data.', 'ml-engineer/agent-workflows-and-evaluation'],
+				['Agent Orchestration', 'Control the order of an agent\'s steps, set limits and handle failures, instead of letting it run free.', 'ml-engineer/agent-workflows-and-evaluation'],
 			],
 		},
 		{
@@ -605,7 +605,7 @@ const mlAiEngineer: CareerRoadmap = {
 				['MLflow', 'An open tool for tracking experiments and storing models.', 'ml-engineer/experiment-tracking-and-reproducibility'],
 				['DVC', 'Version control for data and model files, which are too large for Git.'],
 				['Model Monitoring', 'Watch a live model for drifting inputs and falling quality, and know when to retrain.', 'ml-engineer/monitoring-drift-and-retraining'],
-				['CI/CD Pipelines', 'Automatic tests and releases, so each change is checked before it reaches users.'],
+				['CI/CD Pipelines', 'Automatic tests and releases, so each change is checked before it reaches users.', 'ml-engineer/ci-cd-for-ml-and-llm-apps'],
 				['Model Evaluation', 'Score every new model or prompt against a fixed test set before you ship it.', 'ml-engineer/llm-and-rag-evaluation'],
 				['Observability', 'Logs, traces and metrics that let you see what the system did on a given request.'],
 			],
@@ -627,12 +627,12 @@ const mlAiEngineer: CareerRoadmap = {
 			title: 'Security & Governance',
 			topics: [
 				['Prompt Injection Defense', 'Text in a document or web page can try to give a model new orders. Treat outside text as data, not instructions.'],
-				['Data Privacy', 'Know which personal data you hold, collect only what you need and keep it out of prompts and logs.'],
+				['Data Privacy', 'Know which personal data you hold, collect only what you need and keep it out of prompts and logs.', 'ml-engineer/ai-in-an-organization'],
 				['Model Security', 'Protect model files and endpoints from theft, abuse and tampering.'],
 				['AI Red Teaming', 'Try on purpose to make your system fail or misbehave, so you find the problems before users do.'],
 				['Guardrails', 'Checks on what goes into and comes out of a model, with limits on what an agent may do.', 'ml-engineer/agents-tools-and-guardrails'],
 				['Responsible AI', 'Fairness, transparency and human oversight, treated as part of the build and not as an afterthought.'],
-				['AI Governance', 'The policies and records that say who may deploy a model, for what and how it is reviewed.'],
+				['AI Governance', 'The policies and records that say who may deploy a model, for what and how it is reviewed.', 'ml-engineer/ai-in-an-organization'],
 			],
 		},
 		{

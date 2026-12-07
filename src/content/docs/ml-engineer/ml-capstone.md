@@ -140,7 +140,7 @@ Eight items, each scored 2 (full), 1 (partial) or 0 (none): 16 in all. The rubri
 - **Partial:** a log with verdicts but no reasons or no named checks, or an explain-back that could describe any project.
 - **None:** no log, or a list of prompts with no checks.
 
-A total of 13 or more is strong. From 8 to 12 is solid with gaps: redo the items that scored 0 or 1. Below 8, make the endpoint answer one real request before you write anything else.
+The pass bar is at least 11 of 16 points (70 percent), with no item at 0. A total of 13 or more is strong. From 11 to 12 passes with gaps: redo the items that scored 1. A total below 11, or any item at 0, is not a pass yet: redo the items that scored 0 or 1, starting with the zeros. Below 8, make the endpoint answer one real request before you write anything else.
 
 ## Reference answer
 
