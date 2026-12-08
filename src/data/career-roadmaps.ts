@@ -641,7 +641,7 @@ const mlAiEngineer: CareerRoadmap = {
 				['AI Chatbot', 'A chat interface over a language model, with instructions, memory of the conversation and sensible limits.'],
 				['RAG Knowledge Assistant', 'An assistant that answers questions from your own documents and shows where each answer came from.', 'ml-engineer/rag-retrieval-pipeline'],
 				['AI Coding Assistant', 'A tool that reads a codebase, suggests changes and runs tests to check them.'],
-				['Recommendation Engine', 'Suggest items a person is likely to want next, from what similar people chose.'],
+				['Recommendation Engine', 'Suggest items a person is likely to want next, from what similar people chose.', 'ml-engineer/recommending-items'],
 				['AI Research Agent', 'An agent that searches, reads sources and writes a short report with its references.'],
 			],
 		},

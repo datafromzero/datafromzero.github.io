@@ -5,9 +5,9 @@ Lookup: `node scripts/kb.mjs query <terms>` | `path <a> <b>` | `explain <id>`. I
 
 ## Summary
 
-- 1865 nodes, 2603 edges, 226 communities (719 isolated nodes).
+- 1865 nodes, 2604 edges, 225 communities (719 isolated nodes).
 - Nodes: agent 8, build plan 9, component 48, config 10, content 325, content-type 5, decision 71, dependency 26, design-section 15, doc 44, i18n 6, layout 1, module 36, npm-script 31, page 12, research-section 523, rule 11, script 210, skill 1, spec-section 26, starlight-component 6, style 10, symbol 417, template 2, token 12.
-- Edges: defines 417, imports 60, mentions 1337, overrides 6, references 33, runs 18, specified-by 4, uses 679, uses-token 44, validated-by 5.
+- Edges: defines 417, imports 60, mentions 1338, overrides 6, references 33, runs 18, specified-by 4, uses 679, uses-token 44, validated-by 5.
 
 ## God nodes (highest degree)
 
@@ -20,7 +20,7 @@ Lookup: `node scripts/kb.mjs query <terms>` | `path <a> <b>` | `explain <id>`. I
 | 5 | `.claude/HANDOFF.md` | doc | 88 | .claude/HANDOFF.md:1 |
 | 6 | `src/components/content/RunSQL.astro` | component | 74 | src/components/content/RunSQL.astro:1 |
 | 7 | `src/components/content/Term.astro` | component | 72 | src/components/content/Term.astro:1 |
-| 8 | `agent:LESSON-STANDARD` | agent | 53 | .claude/agents/LESSON-STANDARD.md:1 |
+| 8 | `agent:LESSON-STANDARD` | agent | 54 | .claude/agents/LESSON-STANDARD.md:1 |
 | 9 | `astro.config.mjs` | config | 51 | astro.config.mjs:1 |
 | 10 | `.claude/MISTAKES.md` | doc | 49 | .claude/MISTAKES.md:1 |
 | 11 | `D64` Learner progress in the brows… | decision | 38 | SPEC.md:90 |
@@ -34,34 +34,34 @@ Lookup: `node scripts/kb.mjs query <terms>` | `path <a> <b>` | `explain <id>`. I
 Label propagation; each community is named by its top-degree node.
 
 - **C1 Solution** (232): src/components/content/Solution.astro; src/components/content/Exercise.astro; src/components/content/OpenInColab.astro; src/components/content/RunSQL.astro; src/components/content/Term.astro; src/content/docs/core/designing-a-star-schema.mdx
-- **C2 HANDOFF.md** (34): .claude/HANDOFF.md; agent:LESSON-STANDARD LESSON-STANDARD; D44 Stage cheatsheets; a math block i…; D55 Track shape; S14 Content production (replaces migr…; S5.1 Lesson (`src/content/docs/{stage}…
+- **C2 HANDOFF.md** (40): .claude/HANDOFF.md; agent:LESSON-STANDARD LESSON-STANDARD; D44 Stage cheatsheets; a math block i…; D55 Track shape; S14 Content production (replaces migr…; S5.1 Lesson (`src/content/docs/{stage}…
 - **C3 career-route.ts** (24): src/lib/career-route.ts; src/lib/career-route.ts#AE_BACK; src/lib/career-route.ts#AE_DA; src/lib/career-route.ts#AE_DBT; src/lib/career-route.ts#AE_SETUP; src/lib/career-route.ts#AeRoute
 - **C4 README.md** (21): design/README.md; src/styles/tokens.css; S10 Design & motion; D51 Math in lessons; D9 Theme; src/styles/sql-runner.css
 - **C5 progress.ts** (21): src/lib/progress.ts; src/lib/progress.ts#DONE_KEY; src/lib/progress.ts#LAST_KEY; src/lib/progress.ts#Last; src/lib/progress.ts#MAX_DONE; src/lib/progress.ts#MAX_RAW
 - **C6 Career roadmap pages** (20): D71 Career roadmap pages; src/data/career-roadmaps.ts; src/pages/roadmaps/data-analyst.astro; src/pages/roadmaps/data-engineer.astro; src/pages/roadmaps/data-scientist.astro; src/pages/roadmaps/ml-ai-engineer.astro
 - **C7 track-skills.ts** (19): src/data/track-skills.ts; D50 Choose your track; src/components/project/TrackChooser.astro; src/data/track-skills.ts#AXES; src/data/track-skills.ts#Axis; src/data/track-skills.ts#AxisId
-- **C8 MISTAKES.md** (18): .claude/MISTAKES.md; README.md; CLAUDE.md; CHANGELOG.md; SPEC.md; agent:spec-reviewer spec-reviewer
-- **C9 Tech stack** (18): S2 Tech stack; S4 Information architecture; S1 Decision record; S3 URL contract; research/issues/61-python-for-data-stage-check-sql-bridge-traps-and-the-colab-d.md; research/curriculum/00-README.md
-- **C10 career-quiz.ts** (18): src/lib/career-quiz.ts; D33 Career quiz page; src/components/project/CareerQuiz.astro; src/scripts/career-quiz.ts; src/content/docs/career-quiz.md; src/lib/career-quiz.ts#CAREER_NAMES
-- **C11 site.ts** (17): src/site.ts; DG7:link-preview-card Link preview card; scripts/build-og.mjs; src/site.ts#ANALYTICS_ENABLED; src/site.ts#AUTHOR_NAME; src/site.ts#CURRICULUM_VERSION
-- **C12 roadmap.ts** (16): src/lib/roadmap.ts; src/lib/roadmap.ts#CHEATSHEETS; src/lib/roadmap.ts#DEEP_DIVES; src/lib/roadmap.ts#DeepDiveDef; src/lib/roadmap.ts#MapLesson; src/lib/roadmap.ts#PLACEMENT_TESTS
+- **C8 Tech stack** (18): S2 Tech stack; S4 Information architecture; S1 Decision record; S3 URL contract; research/issues/61-python-for-data-stage-check-sql-bridge-traps-and-the-colab-d.md; research/curriculum/00-README.md
+- **C9 career-quiz.ts** (18): src/lib/career-quiz.ts; D33 Career quiz page; src/components/project/CareerQuiz.astro; src/scripts/career-quiz.ts; src/content/docs/career-quiz.md; src/lib/career-quiz.ts#CAREER_NAMES
+- **C10 site.ts** (17): src/site.ts; DG7:link-preview-card Link preview card; scripts/build-og.mjs; src/site.ts#ANALYTICS_ENABLED; src/site.ts#AUTHOR_NAME; src/site.ts#CURRICULUM_VERSION
+- **C11 roadmap.ts** (16): src/lib/roadmap.ts; src/lib/roadmap.ts#CHEATSHEETS; src/lib/roadmap.ts#DEEP_DIVES; src/lib/roadmap.ts#DeepDiveDef; src/lib/roadmap.ts#MapLesson; src/lib/roadmap.ts#PLACEMENT_TESTS
+- **C12 cheatsheet.ts** (15): src/lib/cheatsheet.ts; src/lib/cheatsheet.ts#CheatEntry; src/lib/cheatsheet.ts#CheatFigure; src/lib/cheatsheet.ts#CheatItem; src/lib/cheatsheet.ts#CheatNext; src/lib/cheatsheet.ts#CheatPart
 
 ## Surprising connections
 
 Edges that cross communities, lowest combined degree first (peripheral nodes bridging topics).
 
-- `ctype:career` -specified-by-> `S5.4` (C97 to C95, src/lib/content-schemas.ts:104)
-- `scripts/animations/concept-columnar-scan.mjs` -mentions-> `D4` (C114 to C53, scripts/animations/concept-columnar-scan.mjs:2)
-- `research/curriculum/02-syllabus-inventory.md` -mentions-> `D1` (C40 to C8, research/curriculum/02-syllabus-inventory.md:319)
-- `scripts/animations/concept-join.mjs` -mentions-> `scripts/make-animation.mjs` (C142 to C25, scripts/animations/concept-join.mjs:1)
-- `src/scripts/run-sql.ts` -mentions-> `src/scripts/sql-block.ts` (C226 to C88, src/scripts/run-sql.ts:2)
-- `src/layouts/HomeLayout.astro` -mentions-> `src/components/starlight/ThemeProvider.astro` (C208 to C205, src/layouts/HomeLayout.astro:39)
-- `src/styles/career-roadmaps.css` -mentions-> `src/scripts/career-roadmaps.ts` (C4 to C202, src/styles/career-roadmaps.css:3)
-- `M8` -mentions-> `D24` (C92 to C8, CLAUDE.md:76)
+- `ctype:career` -specified-by-> `S5.4` (C96 to C94, src/lib/content-schemas.ts:104)
+- `scripts/animations/concept-columnar-scan.mjs` -mentions-> `D4` (C113 to C53, scripts/animations/concept-columnar-scan.mjs:2)
+- `research/curriculum/02-syllabus-inventory.md` -mentions-> `D1` (C40 to C2, research/curriculum/02-syllabus-inventory.md:319)
+- `scripts/animations/concept-join.mjs` -mentions-> `scripts/make-animation.mjs` (C141 to C25, scripts/animations/concept-join.mjs:1)
+- `src/scripts/run-sql.ts` -mentions-> `src/scripts/sql-block.ts` (C225 to C88, src/scripts/run-sql.ts:2)
+- `src/layouts/HomeLayout.astro` -mentions-> `src/components/starlight/ThemeProvider.astro` (C207 to C204, src/layouts/HomeLayout.astro:39)
+- `src/styles/career-roadmaps.css` -mentions-> `src/scripts/career-roadmaps.ts` (C4 to C201, src/styles/career-roadmaps.css:3)
 - `DG5:5a-bottom-taskbar-every-page-spec-d31-d35` -mentions-> `D37` (C41 to C62, design/README.md:181)
-- `R7` -mentions-> `src/scripts/run-sql.ts` (C31 to C226, CLAUDE.md:42)
-- `scripts/animations/concept-loss-bowl.mjs` -mentions-> `scripts/lib/project3d.mjs` (C150 to C34, scripts/animations/concept-loss-bowl.mjs:2)
+- `R7` -mentions-> `src/scripts/run-sql.ts` (C31 to C225, CLAUDE.md:42)
+- `scripts/animations/concept-loss-bowl.mjs` -mentions-> `scripts/lib/project3d.mjs` (C149 to C34, scripts/animations/concept-loss-bowl.mjs:2)
 - `M6` -mentions-> `D27` (C67 to C61, CLAUDE.md:72)
+- `scripts/check-placeholders.mjs` -mentions-> `D18` (C196 to C2, scripts/check-placeholders.mjs:2)
 
 ## Decisions (SPEC §1)
 
