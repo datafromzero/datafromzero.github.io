@@ -176,6 +176,7 @@ is one bar (D35): Starlight's header menu button and "On this page" bar are hidd
   Liquid glass: `--tb-glass` tint (0.5 dark, 0.55 light), 14px backdrop blur with saturate 1.8, a top-edge sheen
   (`--tb-sheen`), a solid `--bg` fallback without blur support. Motion is CSS only: sheet rows rise in with a stagger
   and a slight spring (`--tb-spring`), buttons scale to 0.96 when pressed; none of it under reduced motion.
+  **Dock icons (owner, 2026-12-11, SPEC D31):** the active icon (panel open; else hover or keyboard focus; Home at rest on `/` from 50rem) opens to its name on a label spring, one pill slides behind it (CSS anchor positioning, the icon's own pill elsewhere) and the icon pops (scale 0.72, velocity 6); the springs are `linear()` easings from `scripts/dock-springs.mjs` (label 300/26, pill 340/28, pop 520/14), so no script and no tooltip.
 - **Sheet:** grows upward from the bar. A segmented control with two tabs, Course first and open by default (stages with published lessons as
   `<details>` of `E1 Title` rows, current lesson in inverted colors like the selected tab and scrolled into view; stages without lessons as muted "SQL · coming soon"
   lines), then This lesson (This page off lessons: the page's h2s, the current one marked the same way). Rows are at least 44px. A bottom row holds Home, Career quiz, a flag button (Report a problem, SPEC D37) and the light / dark switch (a

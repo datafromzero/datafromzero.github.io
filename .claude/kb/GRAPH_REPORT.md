@@ -5,9 +5,9 @@ Lookup: `node scripts/kb.mjs query <terms>` | `path <a> <b>` | `explain <id>`. I
 
 ## Summary
 
-- 1865 nodes, 2604 edges, 225 communities (719 isolated nodes).
-- Nodes: agent 8, build plan 9, component 48, config 10, content 325, content-type 5, decision 71, dependency 26, design-section 15, doc 44, i18n 6, layout 1, module 36, npm-script 31, page 12, research-section 523, rule 11, script 210, skill 1, spec-section 26, starlight-component 6, style 10, symbol 417, template 2, token 12.
-- Edges: defines 417, imports 60, mentions 1338, overrides 6, references 33, runs 18, specified-by 4, uses 679, uses-token 44, validated-by 5.
+- 1867 nodes, 2612 edges, 224 communities (719 isolated nodes).
+- Nodes: agent 8, build plan 9, component 48, config 10, content 325, content-type 5, decision 71, dependency 26, design-section 15, doc 44, i18n 6, layout 1, module 36, npm-script 31, page 12, research-section 523, rule 11, script 211, skill 1, spec-section 26, starlight-component 6, style 11, symbol 417, template 2, token 12.
+- Edges: defines 417, imports 60, mentions 1346, overrides 6, references 33, runs 18, specified-by 4, uses 679, uses-token 44, validated-by 5.
 
 ## God nodes (highest degree)
 
@@ -27,14 +27,14 @@ Lookup: `node scripts/kb.mjs query <terms>` | `path <a> <b>` | `explain <id>`. I
 | 12 | `S3.1` Route map | spec-section | 34 | SPEC.md:119 |
 | 13 | `S6` Authoring components | spec-section | 33 | SPEC.md:304 |
 | 14 | `src/site.ts` | module | 33 | src/site.ts:1 |
-| 15 | `D42` In-page SQL runner | decision | 32 | SPEC.md:69 |
+| 15 | `D31` Bottom taskbar (amended by D3… | decision | 32 | SPEC.md:58 |
 
 ## Communities
 
 Label propagation; each community is named by its top-degree node.
 
 - **C1 Solution** (232): src/components/content/Solution.astro; src/components/content/Exercise.astro; src/components/content/OpenInColab.astro; src/components/content/RunSQL.astro; src/components/content/Term.astro; src/content/docs/core/designing-a-star-schema.mdx
-- **C2 HANDOFF.md** (40): .claude/HANDOFF.md; agent:LESSON-STANDARD LESSON-STANDARD; D44 Stage cheatsheets; a math block i…; D55 Track shape; S14 Content production (replaces migr…; S5.1 Lesson (`src/content/docs/{stage}…
+- **C2 HANDOFF.md** (43): .claude/HANDOFF.md; agent:LESSON-STANDARD LESSON-STANDARD; D44 Stage cheatsheets; a math block i…; D55 Track shape; S14 Content production (replaces migr…; S5.1 Lesson (`src/content/docs/{stage}…
 - **C3 career-route.ts** (24): src/lib/career-route.ts; src/lib/career-route.ts#AE_BACK; src/lib/career-route.ts#AE_DA; src/lib/career-route.ts#AE_DBT; src/lib/career-route.ts#AE_SETUP; src/lib/career-route.ts#AeRoute
 - **C4 README.md** (21): design/README.md; src/styles/tokens.css; S10 Design & motion; D51 Math in lessons; D9 Theme; src/styles/sql-runner.css
 - **C5 progress.ts** (21): src/lib/progress.ts; src/lib/progress.ts#DONE_KEY; src/lib/progress.ts#LAST_KEY; src/lib/progress.ts#Last; src/lib/progress.ts#MAX_DONE; src/lib/progress.ts#MAX_RAW
@@ -50,18 +50,18 @@ Label propagation; each community is named by its top-degree node.
 
 Edges that cross communities, lowest combined degree first (peripheral nodes bridging topics).
 
-- `ctype:career` -specified-by-> `S5.4` (C96 to C94, src/lib/content-schemas.ts:104)
-- `scripts/animations/concept-columnar-scan.mjs` -mentions-> `D4` (C113 to C53, scripts/animations/concept-columnar-scan.mjs:2)
-- `research/curriculum/02-syllabus-inventory.md` -mentions-> `D1` (C40 to C2, research/curriculum/02-syllabus-inventory.md:319)
-- `scripts/animations/concept-join.mjs` -mentions-> `scripts/make-animation.mjs` (C141 to C25, scripts/animations/concept-join.mjs:1)
-- `src/scripts/run-sql.ts` -mentions-> `src/scripts/sql-block.ts` (C225 to C88, src/scripts/run-sql.ts:2)
-- `src/layouts/HomeLayout.astro` -mentions-> `src/components/starlight/ThemeProvider.astro` (C207 to C204, src/layouts/HomeLayout.astro:39)
-- `src/styles/career-roadmaps.css` -mentions-> `src/scripts/career-roadmaps.ts` (C4 to C201, src/styles/career-roadmaps.css:3)
-- `DG5:5a-bottom-taskbar-every-page-spec-d31-d35` -mentions-> `D37` (C41 to C62, design/README.md:181)
-- `R7` -mentions-> `src/scripts/run-sql.ts` (C31 to C225, CLAUDE.md:42)
-- `scripts/animations/concept-loss-bowl.mjs` -mentions-> `scripts/lib/project3d.mjs` (C149 to C34, scripts/animations/concept-loss-bowl.mjs:2)
-- `M6` -mentions-> `D27` (C67 to C61, CLAUDE.md:72)
-- `scripts/check-placeholders.mjs` -mentions-> `D18` (C196 to C2, scripts/check-placeholders.mjs:2)
+- `ctype:career` -specified-by-> `S5.4` (C95 to C93, src/lib/content-schemas.ts:104)
+- `scripts/animations/concept-columnar-scan.mjs` -mentions-> `D4` (C112 to C53, scripts/animations/concept-columnar-scan.mjs:2)
+- `research/curriculum/02-syllabus-inventory.md` -mentions-> `D1` (C41 to C2, research/curriculum/02-syllabus-inventory.md:319)
+- `scripts/animations/concept-join.mjs` -mentions-> `scripts/make-animation.mjs` (C140 to C25, scripts/animations/concept-join.mjs:1)
+- `src/scripts/run-sql.ts` -mentions-> `src/scripts/sql-block.ts` (C224 to C87, src/scripts/run-sql.ts:2)
+- `src/layouts/HomeLayout.astro` -mentions-> `src/components/starlight/ThemeProvider.astro` (C206 to C203, src/layouts/HomeLayout.astro:39)
+- `src/styles/career-roadmaps.css` -mentions-> `src/scripts/career-roadmaps.ts` (C4 to C200, src/styles/career-roadmaps.css:3)
+- `R7` -mentions-> `src/scripts/run-sql.ts` (C32 to C224, CLAUDE.md:42)
+- `scripts/animations/concept-loss-bowl.mjs` -mentions-> `scripts/lib/project3d.mjs` (C148 to C35, scripts/animations/concept-loss-bowl.mjs:2)
+- `DG5:5a-bottom-taskbar-every-page-spec-d31-d35` -mentions-> `D37` (C30 to C62, design/README.md:182)
+- `M6` -mentions-> `D27` (C66 to C61, CLAUDE.md:72)
+- `scripts/check-placeholders.mjs` -mentions-> `D18` (C195 to C2, scripts/check-placeholders.mjs:2)
 
 ## Decisions (SPEC §1)
 
@@ -168,7 +168,7 @@ term: id — file:line
 - theme: `DG2:light-theme-every-page-the-homepage-included` — design/README.md:53
 - dark: `src/components/starlight/ThemeProvider.astro` — src/components/starlight/ThemeProvider.astro:1
 - logo: `src/components/home/Logo.astro` — src/components/home/Logo.astro:1
-- favicon: `DG6` — design/README.md:212
+- favicon: `DG6` — design/README.md:213
 - i18n: `src/i18n/home/types.ts` — src/i18n/home/types.ts:1
 - vietnamese: `R:curriculum/01-competitor-map#5-gaps-data-from-zero-exploits:gap-3-vietnamese-scaffolding-is-a-moat-not-a-translation-feature` — research/curriculum/01-competitor-map.md:211
 - validation: `src/lib/content-validation.ts` — src/lib/content-validation.ts:1
