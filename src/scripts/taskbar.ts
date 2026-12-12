@@ -4,7 +4,6 @@
 //   inert while closed; Esc, a second tap on that icon, a link or an outside click closes it, and Esc returns focus to the icon.
 //   The tabs inside it are radio inputs and need no script, except that the Course list scrolls to the current lesson;
 // - back to top is dimmed near the top;
-// - the Search icon clicks the header's Starlight search button;
 // - the theme switch: Starlight's own state (data-theme on <html>, localStorage `starlight-theme`), so the
 //   homepage and the docs agree; dark unless the reader chose light;
 // - on a lesson page (the bar carries data-l, the lesson title) it remembers the lesson in this browser (localStorage
@@ -54,11 +53,6 @@ if (bar) {
 			r.checked = true;
 			set(!same);
 		};
-	(bar.querySelector('.tb-search') as HTMLElement).onclick = (e) => {
-		set(false);
-		e.stopPropagation(); // else the search dialog's own "click outside closes it" listener sees this click and closes it again
-		d.querySelector<HTMLElement>('[data-open-modal]')?.click();
-	};
 	// Handlers return nothing: an event handler that returns false cancels the event's default action.
 	sheet.onclick = (e) => void ((e.target as Element).closest('a') && set(false));
 	d.onclick = (e) => void (open && !bar.contains(e.target as Node) && !(e.target as Element).closest('[data-tab]') && set(false));
