@@ -56,7 +56,8 @@ if (bar) {
 	// Handlers return nothing: an event handler that returns false cancels the event's default action.
 	sheet.onclick = (e) => void ((e.target as Element).closest('a') && set(false));
 	d.onclick = (e) => void (open && !bar.contains(e.target as Node) && !(e.target as Element).closest('[data-tab]') && set(false));
-	d.onkeydown = (e) => void (open && e.key === 'Escape' && (set(false), last.focus()));
+	// With the search dialog over an open sheet, Esc closes only the dialog (its own handler; the browser returns focus).
+	d.onkeydown = (e) => void (open && e.key === 'Escape' && !d.body.hasAttribute('data-search-modal-open') && (set(false), last.focus()));
 
 	const paint = () => {
 		theme.setAttribute('aria-label', root.dataset.theme === 'light' ? theme.dataset.dark! : theme.dataset.light!);
