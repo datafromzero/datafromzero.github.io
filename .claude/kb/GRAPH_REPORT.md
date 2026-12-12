@@ -5,9 +5,9 @@ Lookup: `node scripts/kb.mjs query <terms>` | `path <a> <b>` | `explain <id>`. I
 
 ## Summary
 
-- 1867 nodes, 2614 edges, 225 communities (719 isolated nodes).
+- 1867 nodes, 2616 edges, 225 communities (719 isolated nodes).
 - Nodes: agent 8, build plan 9, component 48, config 10, content 325, content-type 5, decision 71, dependency 26, design-section 15, doc 44, i18n 6, layout 1, module 36, npm-script 31, page 12, research-section 523, rule 11, script 211, skill 1, spec-section 26, starlight-component 6, style 11, symbol 417, template 2, token 12.
-- Edges: defines 417, imports 60, mentions 1348, overrides 6, references 33, runs 18, specified-by 4, uses 679, uses-token 44, validated-by 5.
+- Edges: defines 417, imports 60, mentions 1350, overrides 6, references 33, runs 18, specified-by 4, uses 679, uses-token 44, validated-by 5.
 
 ## God nodes (highest degree)
 
@@ -17,14 +17,14 @@ Lookup: `node scripts/kb.mjs query <terms>` | `path <a> <b>` | `explain <id>`. I
 | 2 | `src/components/content/Exercise.astro` | component | 224 | src/components/content/Exercise.astro:1 |
 | 3 | `D41` Lesson step-by-step figures | decision | 111 | SPEC.md:68 |
 | 4 | `src/components/content/OpenInColab.astro` | component | 93 | src/components/content/OpenInColab.astro:1 |
-| 5 | `.claude/HANDOFF.md` | doc | 88 | .claude/HANDOFF.md:1 |
+| 5 | `.claude/HANDOFF.md` | doc | 89 | .claude/HANDOFF.md:1 |
 | 6 | `src/components/content/RunSQL.astro` | component | 74 | src/components/content/RunSQL.astro:1 |
 | 7 | `src/components/content/Term.astro` | component | 72 | src/components/content/Term.astro:1 |
 | 8 | `agent:LESSON-STANDARD` | agent | 54 | .claude/agents/LESSON-STANDARD.md:1 |
 | 9 | `astro.config.mjs` | config | 51 | astro.config.mjs:1 |
-| 10 | `.claude/MISTAKES.md` | doc | 49 | .claude/MISTAKES.md:1 |
+| 10 | `.claude/MISTAKES.md` | doc | 50 | .claude/MISTAKES.md:1 |
 | 11 | `D64` Learner progress in the brows… | decision | 38 | SPEC.md:90 |
-| 12 | `D31` Bottom taskbar (amended by D3… | decision | 34 | SPEC.md:58 |
+| 12 | `D31` Bottom taskbar (amended by D3… | decision | 35 | SPEC.md:58 |
 | 13 | `S3.1` Route map | spec-section | 34 | SPEC.md:119 |
 | 14 | `S6` Authoring components | spec-section | 33 | SPEC.md:304 |
 | 15 | `src/site.ts` | module | 33 | src/site.ts:1 |
