@@ -222,6 +222,19 @@ Lesson-writing rules also live in `.claude/agents/LESSON-STANDARD.md` (the stand
   script now tells specs with one id apart by the figure's `<title>`, stops on an ambiguous one, and fails when an id
   repeats on a page. A fix to a figure goes in its spec (here class `f9`), never into the pasted markup, because the
   next refresh undoes it; `npm run check:figures` fails on a lesson that is out of date.**
+- 2026-12-12 (QA panel on the dock motion, D31): **a name that opens inside a row moves its neighbors, so clicks land on the
+  wrong control.** A second click on Course opened Search; on a phone, tapping This lesson with Course open closed Course; with
+  a panel open, a click aimed at This lesson went to Next and left the page. Rule: any control that changes width on hover,
+  focus or open is tested with a script that clicks, waits 0 to 1000 ms and clicks the same spot and the neighbor, at 1280 and
+  1024 px and on touch, with motion on and off and with JS off. Nothing in a row may change width while a panel is open, and
+  touch never grows a label.
+- 2026-12-12 (same QA): **a fixed bar centered with `left: 50%` and `translateX(-50%)` and `width: fit-content` cannot be
+  wider than the space right of its center**, so the dock squeezed the primary button at 820 to 1024 px. Rule: center a
+  fixed bar with `width: max-content` (and a `max-width`) or `inset-inline: 0; margin-inline: auto`.
+- 2026-12-12 (same QA): **`:is()` weighs as much as its heaviest argument**, so a lighter override (`--chip: transparent` in
+  `@supports`) lost and the open icon drew its tint twice. Rule: override a rule built on `:is()` with the same selector list.
+- 2026-12-12 (same QA, WCAG 2.5.3): **an `aria-label` that drops visible words fails Label in Name** ("Search" on a button
+  that shows "Search Ctrl K"; `aria-hidden` on the hint does not help). Rule: name a control from its own visible text.
 
 ## Datasets and generated files
 
