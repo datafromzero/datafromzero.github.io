@@ -121,6 +121,8 @@ export default defineConfig({
 				Footer: './src/components/starlight/Footer.astro',
 				// Search sheet on phones, glass dialog on desktop, "where to begin" links (SPEC D36).
 				Search: './src/components/starlight/Search.astro',
+				// Show / hide button on top of the desktop sidebar (SPEC D31, 2026-12-12).
+				Sidebar: './src/components/starlight/Sidebar.astro',
 			},
 			// SPEC §8 / D3: English at the root, Vietnamese under /vi/ with the same slugs. Vietnamese is paused
 			// (D30): with the root locale alone the site is monolingual, so there is no language picker.

@@ -5,9 +5,9 @@ Lookup: `node scripts/kb.mjs query <terms>` | `path <a> <b>` | `explain <id>`. I
 
 ## Summary
 
-- 1867 nodes, 2616 edges, 225 communities (719 isolated nodes).
-- Nodes: agent 8, build plan 9, component 48, config 10, content 325, content-type 5, decision 71, dependency 26, design-section 15, doc 44, i18n 6, layout 1, module 36, npm-script 31, page 12, research-section 523, rule 11, script 211, skill 1, spec-section 26, starlight-component 6, style 11, symbol 417, template 2, token 12.
-- Edges: defines 417, imports 60, mentions 1350, overrides 6, references 33, runs 18, specified-by 4, uses 679, uses-token 44, validated-by 5.
+- 1869 nodes, 2628 edges, 225 communities (719 isolated nodes).
+- Nodes: agent 8, build plan 9, component 49, config 10, content 325, content-type 5, decision 71, dependency 26, design-section 15, doc 44, i18n 6, layout 1, module 36, npm-script 31, page 12, research-section 523, rule 11, script 211, skill 1, spec-section 26, starlight-component 7, style 11, symbol 417, template 2, token 12.
+- Edges: defines 417, imports 61, mentions 1359, overrides 7, references 34, runs 18, specified-by 4, uses 679, uses-token 44, validated-by 5.
 
 ## God nodes (highest degree)
 
@@ -21,10 +21,10 @@ Lookup: `node scripts/kb.mjs query <terms>` | `path <a> <b>` | `explain <id>`. I
 | 6 | `src/components/content/RunSQL.astro` | component | 74 | src/components/content/RunSQL.astro:1 |
 | 7 | `src/components/content/Term.astro` | component | 72 | src/components/content/Term.astro:1 |
 | 8 | `agent:LESSON-STANDARD` | agent | 54 | .claude/agents/LESSON-STANDARD.md:1 |
-| 9 | `astro.config.mjs` | config | 51 | astro.config.mjs:1 |
+| 9 | `astro.config.mjs` | config | 53 | astro.config.mjs:1 |
 | 10 | `.claude/MISTAKES.md` | doc | 50 | .claude/MISTAKES.md:1 |
-| 11 | `D64` Learner progress in the brows… | decision | 38 | SPEC.md:90 |
-| 12 | `D31` Bottom taskbar (amended by D3… | decision | 35 | SPEC.md:58 |
+| 11 | `D31` Bottom taskbar (amended by D3… | decision | 41 | SPEC.md:58 |
+| 12 | `D64` Learner progress in the brows… | decision | 38 | SPEC.md:90 |
 | 13 | `S3.1` Route map | spec-section | 34 | SPEC.md:119 |
 | 14 | `S6` Authoring components | spec-section | 33 | SPEC.md:304 |
 | 15 | `src/site.ts` | module | 33 | src/site.ts:1 |
@@ -36,9 +36,9 @@ Label propagation; each community is named by its top-degree node.
 - **C1 Solution** (232): src/components/content/Solution.astro; src/components/content/Exercise.astro; src/components/content/OpenInColab.astro; src/components/content/RunSQL.astro; src/components/content/Term.astro; src/content/docs/core/designing-a-star-schema.mdx
 - **C2 HANDOFF.md** (43): .claude/HANDOFF.md; agent:LESSON-STANDARD LESSON-STANDARD; D44 Stage cheatsheets; a math block i…; D55 Track shape; S14 Content production (replaces migr…; S5.1 Lesson (`src/content/docs/{stage}…
 - **C3 career-route.ts** (24): src/lib/career-route.ts; src/lib/career-route.ts#AE_BACK; src/lib/career-route.ts#AE_DA; src/lib/career-route.ts#AE_DBT; src/lib/career-route.ts#AE_SETUP; src/lib/career-route.ts#AeRoute
-- **C4 README.md** (21): design/README.md; src/styles/tokens.css; S10 Design & motion; D51 Math in lessons; D9 Theme; src/styles/sql-runner.css
-- **C5 progress.ts** (21): src/lib/progress.ts; src/lib/progress.ts#DONE_KEY; src/lib/progress.ts#LAST_KEY; src/lib/progress.ts#Last; src/lib/progress.ts#MAX_DONE; src/lib/progress.ts#MAX_RAW
-- **C6 Career roadmap pages** (20): D71 Career roadmap pages; src/data/career-roadmaps.ts; src/pages/roadmaps/data-analyst.astro; src/pages/roadmaps/data-engineer.astro; src/pages/roadmaps/data-scientist.astro; src/pages/roadmaps/ml-ai-engineer.astro
+- **C4 progress.ts** (21): src/lib/progress.ts; src/lib/progress.ts#DONE_KEY; src/lib/progress.ts#LAST_KEY; src/lib/progress.ts#Last; src/lib/progress.ts#MAX_DONE; src/lib/progress.ts#MAX_RAW
+- **C5 Career roadmap pages** (20): D71 Career roadmap pages; src/data/career-roadmaps.ts; src/pages/roadmaps/data-analyst.astro; src/pages/roadmaps/data-engineer.astro; src/pages/roadmaps/data-scientist.astro; src/pages/roadmaps/ml-ai-engineer.astro
+- **C6 README.md** (20): design/README.md; src/styles/tokens.css; S10 Design & motion; D51 Math in lessons; D9 Theme; src/styles/sql-runner.css
 - **C7 track-skills.ts** (19): src/data/track-skills.ts; D50 Choose your track; src/components/project/TrackChooser.astro; src/data/track-skills.ts#AXES; src/data/track-skills.ts#Axis; src/data/track-skills.ts#AxisId
 - **C8 Tech stack** (18): S2 Tech stack; S4 Information architecture; S1 Decision record; S3 URL contract; research/issues/61-python-for-data-stage-check-sql-bridge-traps-and-the-colab-d.md; research/curriculum/00-README.md
 - **C9 career-quiz.ts** (18): src/lib/career-quiz.ts; D33 Career quiz page; src/components/project/CareerQuiz.astro; src/scripts/career-quiz.ts; src/content/docs/career-quiz.md; src/lib/career-quiz.ts#CAREER_NAMES
@@ -50,18 +50,18 @@ Label propagation; each community is named by its top-degree node.
 
 Edges that cross communities, lowest combined degree first (peripheral nodes bridging topics).
 
-- `ctype:career` -specified-by-> `S5.4` (C96 to C94, src/lib/content-schemas.ts:104)
-- `scripts/animations/concept-columnar-scan.mjs` -mentions-> `D4` (C113 to C52, scripts/animations/concept-columnar-scan.mjs:2)
+- `ctype:career` -specified-by-> `S5.4` (C97 to C95, src/lib/content-schemas.ts:104)
+- `scripts/animations/concept-columnar-scan.mjs` -mentions-> `D4` (C113 to C53, scripts/animations/concept-columnar-scan.mjs:2)
 - `research/curriculum/02-syllabus-inventory.md` -mentions-> `D1` (C40 to C2, research/curriculum/02-syllabus-inventory.md:319)
 - `scripts/animations/concept-join.mjs` -mentions-> `scripts/make-animation.mjs` (C141 to C25, scripts/animations/concept-join.mjs:1)
-- `src/scripts/run-sql.ts` -mentions-> `src/scripts/sql-block.ts` (C225 to C87, src/scripts/run-sql.ts:2)
-- `DG5:5b-search-sheet-spec-d36` -mentions-> `src/components/starlight/Search.astro` (C88 to C56, design/README.md:197)
+- `src/scripts/run-sql.ts` -mentions-> `src/scripts/sql-block.ts` (C225 to C88, src/scripts/run-sql.ts:2)
+- `DG5:5b-search-sheet-spec-d36` -mentions-> `src/components/starlight/Search.astro` (C89 to C57, design/README.md:198)
 - `src/layouts/HomeLayout.astro` -mentions-> `src/components/starlight/ThemeProvider.astro` (C207 to C204, src/layouts/HomeLayout.astro:39)
-- `src/styles/career-roadmaps.css` -mentions-> `src/scripts/career-roadmaps.ts` (C4 to C201, src/styles/career-roadmaps.css:3)
+- `src/styles/career-roadmaps.css` -mentions-> `src/scripts/career-roadmaps.ts` (C6 to C201, src/styles/career-roadmaps.css:3)
 - `R7` -mentions-> `src/scripts/run-sql.ts` (C32 to C225, CLAUDE.md:42)
 - `scripts/animations/concept-loss-bowl.mjs` -mentions-> `scripts/lib/project3d.mjs` (C149 to C35, scripts/animations/concept-loss-bowl.mjs:2)
-- `DG5:5a-bottom-taskbar-every-page-spec-d31-d35` -mentions-> `D37` (C30 to C62, design/README.md:182)
-- `M6` -mentions-> `D27` (C66 to C61, CLAUDE.md:72)
+- `DG5:5a-bottom-taskbar-every-page-spec-d31-d35` -mentions-> `D37` (C30 to C63, design/README.md:183)
+- `M6` -mentions-> `D27` (C67 to C62, CLAUDE.md:72)
 
 ## Decisions (SPEC §1)
 
@@ -165,10 +165,10 @@ term: id — file:line
 - gsap: `pkg:gsap` — package.json:61
 - scroll: `src/styles/scroll-cues.css` — src/styles/scroll-cues.css:1
 - print: `src/styles/print.css` — src/styles/print.css:1
-- theme: `DG2:light-theme-every-page-the-homepage-included` — design/README.md:53
+- theme: `DG2:light-theme-every-page-the-homepage-included` — design/README.md:54
 - dark: `src/components/starlight/ThemeProvider.astro` — src/components/starlight/ThemeProvider.astro:1
 - logo: `src/components/home/Logo.astro` — src/components/home/Logo.astro:1
-- favicon: `DG6` — design/README.md:213
+- favicon: `DG6` — design/README.md:214
 - i18n: `src/i18n/home/types.ts` — src/i18n/home/types.ts:1
 - vietnamese: `R:curriculum/01-competitor-map#5-gaps-data-from-zero-exploits:gap-3-vietnamese-scaffolding-is-a-moat-not-a-translation-feature` — research/curriculum/01-competitor-map.md:211
 - validation: `src/lib/content-validation.ts` — src/lib/content-validation.ts:1
