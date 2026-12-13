@@ -38,7 +38,7 @@ Built with **Astro + Starlight**, deployed to **GitHub Pages** at https://datafr
   "Mark this lesson done" module (`src/scripts/lesson-done.ts`, inlined by the build, 450 bytes gzipped measured from the built
   page, imports nothing: a dynamic import adds Vite's 0.9 KB preload helper, so never add one); the five lessons that end a core
   part, and the stage pages, add the placement button's script (`src/scripts/placement.ts`, 1,651 bytes gzipped with the shared
-  progress library) only when their text has a `data-placement-test` marker. Another exception (D42): a lesson page that uses `<RunSQL>` also
+  progress library) only when their text has a `data-placement-test` marker. Another exception (D31, owner-approved 2026-12-12): docs pages with a sidebar carry two tiny inline scripts for the menu's show / hide button (desktop with a mouse; the CSS ignores them on touch), a 97-byte one in `<head>` that applies `localStorage` `dfz-side` before first paint (about 102 bytes gzipped alone, 21 added to a page) and a 537-byte handler next to the button (click, plus a re-read of the key after a back/forward restore and in other tabs; 294 bytes gzipped alone, 176 added to a page); guarded, nothing sent, no library, the taskbar script stays under 1 KB. Another exception (D42): a lesson page that uses `<RunSQL>` also
   ships one small deferred module (`src/scripts/run-sql.ts`, under 1 KB gzipped, fetches nothing); the editor (CodeMirror)
   and the self-hosted DuckDB-Wasm engine (about 8 MB) load in the background after the load event, at idle, once a block is
   within one screen of the viewport (never with Data Saver or 2G: then on first focus or Run), so a reader who never nears
@@ -48,7 +48,7 @@ Built with **Astro + Starlight**, deployed to **GitHub Pages** at https://datafr
 - **Analytics:** Google Analytics 4 only after consent (Consent Mode v2 default denied) — SPEC §11.
 - **No** accounts, server-side saved progress, comments or in-browser code execution (SPEC §15), except the in-page SQL runner of D42
   (`<RunSQL>`): DuckDB-Wasm self-hosted, loaded in the background near a block, no storage, nothing sent anywhere.
-  Progress kept in the browser only is allowed (D64): `dfz-last` (written by the taskbar script on lessons) and `dfz-done`
+  Progress kept in the browser only is allowed (D64): `dfz-side` (the left menu shown or hidden, D31), `dfz-last` (written by the taskbar script on lessons) and `dfz-done`
   (ticks on `/start/` and the stage pages, by `src/scripts/progress.ts`, 1,842 bytes gzipped with its library, 2,047 bytes counting the build's runtime stub and the ProgressClear stub, so under 2,048 with 1 byte to spare (any growth needs a cut elsewhere first); 1,418 before D64's Continue/Next; re-measure from `dist/` after any change); every access guarded, nothing sent.
 - Any change to a CONTRACT section or a decision in SPEC §1 must update `SPEC.md` in the same PR
   (add or amend the decision row) and `CHANGELOG.md`.
